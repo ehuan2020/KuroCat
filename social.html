@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moyu Office</title>
+    <!-- Dark from the first paint, so the window never flashes white before socialMain.ts styles load. -->
+    <style>
+      html, body { background: #111; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="social-shell">
+      <div id="content"></div>
+      <nav id="social-tabbar" aria-label="Moyu Office"></nav>
+    </div>
+    <script type="module" src="/src/socialMain.ts"></script>
+  </body>
+</html>

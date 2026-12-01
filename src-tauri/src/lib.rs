@@ -2288,6 +2288,396 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
     open_context_menu_with_anchor(app, None).await
 }
 
+// ---------- Moyu Office social windows (chat / match / community / profile) ----------
+
+/// Only one of these is visible at a time.
+const SOCIAL_WINDOW_LABELS: [&str; 4] = ["chat", "match", "community", "profile"];
+/// Assumed social window size (logical px) when deciding if it fits to the right of the cat.
+const SOCIAL_ASSUMED_W: f64 = 400.0;
+const SOCIAL_ASSUMED_H: f64 = 640.0;
+/// The shared social window (one window, four tabs).
+const SOCIAL_WINDOW_W: f64 = 400.0;
+const SOCIAL_WINDOW_H: f64 = 640.0;
+const SOCIAL_TABS: [&str; 4] = ["chat", "match", "community", "profile"];
+/// Gap between the cat and the social window (logical px).
+const SOCIAL_GAP: f64 = 8.0;
+
+struct SocialWindowSpec {
+    label: &'static str,
+    url: &'static str,
+    title: &'static str,
+    width: f64,
+    height: f64,
+}
+
+/// Returns the main (cat) window's x, y, width, height (physical px; the cat's visible rect,
+/// so speech-bubble headroom doesn't shift it).
+#[tauri::command]
+async fn get_main_window_rect(app: AppHandle) -> Result<serde_json::Value, String> {
+    let ((x, y, w, h), _, _) =
+        current_pet_rect_and_monitor(&app).ok_or_else(|| "main window rect unavailable".to_string())?;
+    Ok(serde_json::json!({ "x": x, "y": y, "width": w, "height": h }))
+}
+
+/// Places `win` next to the cat: to the right if a ~380px window fits there on the cat's
+/// monitor, otherwise to the left; top edge aligned with the cat's top. Kept on screen.
+/// The monitor comes from `main_window.current_monitor()` (size + position, minus the
+/// taskbar) via `current_pet_rect_and_monitor`.
+fn position_beside_cat(app: &AppHandle, win: &tauri::WebviewWindow) {
+    let Some(((px, py, pw, _), (wx, wy, ww, wh), sf)) = current_pet_rect_and_monitor(app) else {
+        return;
+    };
+    let gap = (SOCIAL_GAP * sf).round() as i32;
+    let assumed_w = (SOCIAL_ASSUMED_W * sf).round() as i32;
+    let assumed_h = (SOCIAL_ASSUMED_H * sf).round() as i32;
+    // Real size for placement (so the left side sits flush); assumed width for the room check.
+    let (win_w, win_h) = win
+        .outer_size()
+        .map(|s| (s.width as i32, s.height as i32))
+        .unwrap_or((assumed_w, assumed_h));
+
+    let right_x = px + pw + gap;
+    let fits_right = right_x + assumed_w <= wx + ww;
+    let x = if fits_right { right_x } else { px - gap - win_w };
+    let x = x.clamp(wx, (wx + ww - win_w).max(wx));
+    let y = py.clamp(wy, (wy + wh - win_h).max(wy));
+    let _ = win.set_position(PhysicalPosition::new(x, y));
+}
+
+/// Shared body of the four `open_*_window` commands:
+/// 1. hides any other visible social window (only one at a time),
+/// 2. reuses the requested window, or creates it once (closing it later only hides it),
+/// 3. positions it beside the cat, then shows and focuses it.
+/// Must be called from an `async` command: building a WebView2 window inside a synchronous
+/// command deadlocks the Windows event loop (see `open_context_menu_from_tray`).
+async fn show_social_window(app: AppHandle, spec: SocialWindowSpec) -> Result<(), String> {
+    for other in SOCIAL_WINDOW_LABELS {
+        if other == spec.label {
+            continue;
+        }
+        if let Some(w) = app.get_webview_window(other) {
+            if w.is_visible().unwrap_or(false) {
+                let _ = w.hide();
+            }
+        }
+    }
+
+    let win = match app.get_webview_window(spec.label) {
+        Some(existing) => existing,
+        None => {
+            let built = tauri::WebviewWindowBuilder::new(
+                &app,
+                spec.label,
+                tauri::WebviewUrl::App(spec.url.into()),
+            )
+            .title(spec.title)
+            .inner_size(spec.width, spec.height)
+            .decorations(true)
+            .always_on_top(false)
+            .visible(false)
+            // MUST match the main window's `additionalBrowserArgs`, or WebView2 rejects the
+            // window with HRESULT 0x8007139F (see `WEBVIEW_BROWSER_ARGS`).
+            .additional_browser_args(WEBVIEW_BROWSER_ARGS)
+            .build();
+            match built {
+                Ok(w) => {
+                    // Closing (native ✕ / Alt+F4) hides instead of destroying, so the window
+                    // and its signed-in state are reused next time.
+                    let close_handle = app.clone();
+                    let label = spec.label;
+                    w.on_window_event(move |event| {
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            if let Some(w) = close_handle.get_webview_window(label) {
+                                let _ = w.hide();
+                            }
+                        }
+                    });
+                    w
+                }
+                // A concurrent call may have created it first; reuse that one.
+                Err(err) => app.get_webview_window(spec.label).ok_or(err.to_string())?,
+            }
+        }
+    };
+
+    position_beside_cat(&app, &win);
+    win.show().map_err(|e| e.to_string())?;
+    win.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Shows the Moyu Office chat window (see `show_social_window`).
+#[tauri::command]
+async fn open_chat_window(app: AppHandle) -> Result<(), String> {
+    show_social_window(
+        app,
+        SocialWindowSpec {
+            label: "chat",
+            url: "chat.html",
+            title: "Moyu Office — Chat",
+            width: 380.0,
+            height: 600.0,
+        },
+    )
+    .await
+}
+
+/// Shows the Moyu Office match window (see `show_social_window`).
+#[tauri::command]
+async fn open_match_window(app: AppHandle) -> Result<(), String> {
+    show_social_window(
+        app,
+        SocialWindowSpec {
+            label: "match",
+            url: "match.html",
+            title: "Moyu Office — Match",
+            width: 360.0,
+            height: 580.0,
+        },
+    )
+    .await
+}
+
+/// Shows the Moyu Office community window (see `show_social_window`).
+#[tauri::command]
+async fn open_community_window(app: AppHandle) -> Result<(), String> {
+    show_social_window(
+        app,
+        SocialWindowSpec {
+            label: "community",
+            url: "community.html",
+            title: "Moyu Office — Community",
+            width: 420.0,
+            height: 600.0,
+        },
+    )
+    .await
+}
+
+/// Shows the Moyu Office profile window (see `show_social_window`).
+#[tauri::command]
+async fn open_profile_window(app: AppHandle) -> Result<(), String> {
+    show_social_window(
+        app,
+        SocialWindowSpec {
+            label: "profile",
+            url: "profile.html",
+            title: "Moyu Office — Profile",
+            width: 320.0,
+            height: 580.0,
+        },
+    )
+    .await
+}
+
+/// Hides the window that invoked it (the Moyu Office custom ✕ buttons). Done in Rust so the
+/// close can't be silently blocked on the JS side; the window is kept for reuse, like
+/// the CloseRequested handlers above.
+#[tauri::command]
+fn hide_calling_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|e| e.to_string())
+}
+
+/// Shows the shared Moyu Office social window on `tab` ("chat", "match", "community" or
+/// "profile"). One window is reused: if it's already open, only the tab switches (the page
+/// swaps its content); if it was hidden, it's placed beside the cat and shown; it's created
+/// once, on first use. Closing it hides it. Must be `async` (see `show_social_window`).
+#[tauri::command]
+async fn open_social_window(app: AppHandle, tab: String) -> Result<(), String> {
+    if !SOCIAL_TABS.contains(&tab.as_str()) {
+        return Err(format!("unknown social tab: {tab}"));
+    }
+
+    let (win, created) = match app.get_webview_window("social") {
+        Some(existing) => (existing, false),
+        None => {
+            let built = tauri::WebviewWindowBuilder::new(
+                &app,
+                "social",
+                // The first tab is passed in the URL; later switches use the event below.
+                tauri::WebviewUrl::App(format!("social.html?tab={tab}").into()),
+            )
+            .title("Moyu Office")
+            .inner_size(SOCIAL_WINDOW_W, SOCIAL_WINDOW_H)
+            .resizable(false)
+            // Frameless: the views' own headers are the title bar (and drag region).
+            .decorations(false)
+            // On top, like the cat and the dock.
+            .always_on_top(true)
+            .visible(false)
+            // MUST match the main window's `additionalBrowserArgs`, or WebView2 rejects the
+            // window with HRESULT 0x8007139F (see `WEBVIEW_BROWSER_ARGS`).
+            .additional_browser_args(WEBVIEW_BROWSER_ARGS)
+            .build();
+            match built {
+                Ok(w) => {
+                    // Alt+F4 / OS close hides instead of destroying, so the window is reused.
+                    let close_handle = app.clone();
+                    w.on_window_event(move |event| {
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            if let Some(w) = close_handle.get_webview_window("social") {
+                                let _ = w.hide();
+                            }
+                        }
+                    });
+                    (w, true)
+                }
+                // A concurrent call may have created it first; reuse that one.
+                Err(err) => (
+                    app.get_webview_window("social").ok_or(err.to_string())?,
+                    false,
+                ),
+            }
+        }
+    };
+
+    if !created {
+        let _ = app.emit_to("social", "social-switch-tab", tab.as_str());
+    }
+    // Only (re)position when it's appearing, so switching tabs never moves an open window.
+    if created || !win.is_visible().unwrap_or(false) {
+        position_beside_cat(&app, &win);
+    }
+    win.show().map_err(|e| e.to_string())?;
+    // Also for a window that already existed (e.g. created before this was on-top).
+    let _ = win.set_always_on_top(true);
+    win.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// 240x48 pill + 8px transparent margin on every side (so its rounded ends show).
+const DOCK_LOGICAL_W: f64 = 256.0;
+const DOCK_LOGICAL_H: f64 = 64.0;
+
+// ---------- Dock follows the cat ----------
+
+/// Last pet visibility reported by `kuro-pet-visibility` (seeded from the main window).
+static DOCK_PET_VISIBLE: AtomicBool = AtomicBool::new(true);
+/// Last hidden/shown state sent to the dock, so each change is emitted once.
+static DOCK_LAST_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// The dock hides while the cat is hidden or peeking from a screen edge.
+fn dock_pet_hidden(app: &AppHandle) -> bool {
+    let peeking = app
+        .state::<AppState>()
+        .peek_edge
+        .lock()
+        .map(|edge| edge.as_str() != "none")
+        .unwrap_or(false);
+    !DOCK_PET_VISIBLE.load(Ordering::Acquire) || peeking
+}
+
+/// The cat's on-screen rect (physical px; bubble headroom stripped, so it doesn't jump when
+/// speech bubbles grow the window), its monitor's work area, scale factor, and hidden state.
+fn main_window_rect_json(app: &AppHandle) -> Option<serde_json::Value> {
+    let ((x, y, w, h), (wx, wy, ww, wh), sf) = current_pet_rect_and_monitor(app)?;
+    Some(serde_json::json!({
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "scale_factor": sf,
+        "work_area": { "x": wx, "y": wy, "width": ww, "height": wh },
+        "hidden": dock_pet_hidden(app),
+    }))
+}
+
+/// Returns the main (cat) window's current position and size for the dock.
+#[tauri::command]
+async fn get_main_window_position(app: AppHandle) -> Result<serde_json::Value, String> {
+    main_window_rect_json(&app).ok_or_else(|| "main window position unavailable".to_string())
+}
+
+fn notify_dock_visibility(app: &AppHandle) {
+    let hidden = dock_pet_hidden(app);
+    if DOCK_LAST_HIDDEN.swap(hidden, Ordering::AcqRel) != hidden {
+        let event = if hidden { "main-window-hidden" } else { "main-window-shown" };
+        let _ = app.emit_to("dock", event, ());
+    }
+}
+
+/// Emits `main-window-moved` / `main-window-hidden` / `main-window-shown` to the dock.
+/// Only adds listeners: moves come from the main window's own Moved events, and hidden/shown
+/// is derived from the existing `kuro-pet-visibility` and `kuro-peek-edge` events.
+fn install_dock_follow_hooks(app: &AppHandle) {
+    if let Some(main_win) = app.get_webview_window("main") {
+        DOCK_PET_VISIBLE.store(main_win.is_visible().unwrap_or(true), Ordering::Release);
+        let move_handle = app.clone();
+        main_win.on_window_event(move |event| {
+            if let tauri::WindowEvent::Moved(_) = event {
+                if let Some(rect) = main_window_rect_json(&move_handle) {
+                    let _ = move_handle.emit_to("dock", "main-window-moved", rect);
+                }
+            }
+        });
+    }
+    DOCK_LAST_HIDDEN.store(dock_pet_hidden(app), Ordering::Release);
+
+    let vis_handle = app.clone();
+    app.listen_any("kuro-pet-visibility", move |event| {
+        if let Ok(visible) = serde_json::from_str::<bool>(event.payload()) {
+            DOCK_PET_VISIBLE.store(visible, Ordering::Release);
+        }
+        notify_dock_visibility(&vis_handle);
+    });
+    let peek_handle = app.clone();
+    app.listen_any("kuro-peek-edge", move |_| notify_dock_visibility(&peek_handle));
+}
+
+/// Shows (creating if needed) the Moyu Office bottom dock: a small frameless, transparent,
+/// always-on-top bar with buttons that open the other windows. Same pattern (and the same
+/// `async` requirement) as `open_chat_window`, except it never takes focus, since it also
+/// opens at app startup and must not steal the keyboard from whatever the user is doing.
+#[tauri::command]
+async fn open_dock_window(app: AppHandle) -> Result<(), String> {
+    let dock_win = match app.get_webview_window("dock") {
+        Some(existing) => existing,
+        None => {
+            // Same rule as the side menu: no per-pixel transparency in Win7 layered mode.
+            #[cfg(windows)]
+            let use_transparent = !win_needs_win7_ulw();
+            #[cfg(not(windows))]
+            let use_transparent = true;
+
+            let created = tauri::WebviewWindowBuilder::new(
+                &app,
+                "dock",
+                tauri::WebviewUrl::App("dock.html".into()),
+            )
+            .title("Moyu Office — Dock")
+            .inner_size(DOCK_LOGICAL_W, DOCK_LOGICAL_H)
+            .decorations(false)
+            .transparent(use_transparent)
+            .shadow(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            // MUST match the main window's `additionalBrowserArgs` (see `WEBVIEW_BROWSER_ARGS`).
+            .additional_browser_args(WEBVIEW_BROWSER_ARGS)
+            .build();
+            match created {
+                Ok(w) => {
+                    // Start directly under the cat (dockMain.ts then keeps it there), so the
+                    // dock never flashes at the OS default position before its script loads.
+                    if let Some(((px, py, pw, ph), _, sf)) = current_pet_rect_and_monitor(&app) {
+                        let dw = (DOCK_LOGICAL_W * sf).round() as i32;
+                        let _ = w.set_position(PhysicalPosition::new(px + pw / 2 - dw / 2, py + ph));
+                    }
+                    w
+                }
+                // A concurrent call may have created it first; reuse that one.
+                Err(err) => app.get_webview_window("dock").ok_or(err.to_string())?,
+            }
+        }
+    };
+    dock_win.show().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 async fn open_context_menu_with_anchor(
     app: AppHandle,
     tray_anchor: Option<(i32, i32)>,
@@ -8979,6 +9369,18 @@ pub fn run() {
                     });
             }
 
+            // Moyu Office: keep the dock under the cat (moves + hidden/shown events).
+            install_dock_follow_hooks(app.handle());
+
+            // Moyu Office: open the bottom dock at startup. Spawned (not awaited here) because
+            // building a WebView2 window must not block the setup closure / UI thread.
+            let dock_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) = open_dock_window(dock_handle).await {
+                    eprintln!("[moyu] failed to open dock window: {err}");
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -9004,6 +9406,15 @@ pub fn run() {
             update_settings,
             set_autostart_mode,
             open_context_menu,
+            open_chat_window,
+            open_match_window,
+            open_community_window,
+            open_profile_window,
+            open_social_window,
+            hide_calling_window,
+            open_dock_window,
+            get_main_window_rect,
+            get_main_window_position,
             close_context_menu,
             get_pet_runtime_status,
             set_pet_visible_from_menu,

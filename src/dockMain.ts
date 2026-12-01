@@ -1,0 +1,182 @@
+import { invoke } from '@tauri-apps/api/core';
+import { PhysicalPosition } from '@tauri-apps/api/dpi';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+
+interface DockItem {
+  /** Inner SVG shapes (24×24 viewBox), filled with the lime icon color. */
+  svg: string;
+  /** Tooltip / accessible name only; no visible label. */
+  label: string;
+  /** Tab of the shared social window to open (open_social_window). */
+  tab: string;
+}
+
+const ITEMS: DockItem[] = [
+  {
+    label: 'Chat',
+    tab: 'chat',
+    // Speech bubble
+    svg: '<path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>',
+  },
+  {
+    label: 'Match',
+    tab: 'match',
+    // Heart
+    svg: '<path d="M12 20.5S3 15 3 9.2C3 6.3 5.2 4 8 4c1.7 0 3.1.9 4 2.2C12.9 4.9 14.3 4 16 4c2.8 0 5 2.3 5 5.2 0 5.8-9 11.3-9 11.3z"/>',
+  },
+  {
+    label: 'Community',
+    tab: 'community',
+    // Two people
+    svg:
+      '<circle cx="9" cy="8" r="3.5"/>' +
+      '<path d="M2 20c0-3.6 3.1-5.5 7-5.5s7 1.9 7 5.5v1H2z"/>' +
+      '<circle cx="17" cy="7" r="3"/>' +
+      '<path d="M15.5 13.2c.5-.1 1-.2 1.5-.2 3.3 0 6 1.6 6 4.8V19h-5.2c-.3-2.4-1.3-4.3-2.3-5.8z"/>',
+  },
+  {
+    label: 'Profile',
+    tab: 'profile',
+    // Single person
+    svg: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6v1H4z"/>',
+  },
+];
+
+const style = document.createElement('style');
+style.textContent = `
+  :root {
+    --bg: #111;
+    --surface: #1c1c1e;
+    --accent: #ffffff;
+    --text: #f0f0f0;
+    --text-dim: #888;
+    --red: #ff453a;
+    --border: #2c2c2e;
+    --radius: 12px;
+    --lime: rgb(214, 255, 56);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%; margin: 0; overflow: hidden;
+    background: transparent; color: var(--text);
+    font: 14px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+    user-select: none;
+  }
+  /* 240x48 pill inside a 256x64 transparent window (8px clear on every side for the rounded ends). */
+  #dock-root {
+    display: flex; align-items: stretch; gap: 2px;
+    width: calc(100% - 16px); height: calc(100% - 16px); margin: 8px; padding: 4px 10px;
+    border-radius: 24px;
+    background: rgba(17, 17, 17, 0.92);
+    border: 1px solid var(--border);
+  }
+  .dock-btn {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; justify-content: center;
+    border: none; border-radius: 24px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .dock-btn:focus-visible { outline: 1px solid var(--lime); outline-offset: -2px; }
+  .dock-icon {
+    width: 22px; height: 22px; display: block;
+    fill: var(--lime); stroke: none;
+    opacity: 0.85;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }
+  .dock-btn:hover .dock-icon { opacity: 1; transform: scale(1.1); }
+`;
+document.head.appendChild(style);
+
+const root = document.getElementById('dock-root') as HTMLDivElement;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+for (const item of ITEMS) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'dock-btn';
+  btn.title = item.label;
+  btn.setAttribute('aria-label', item.label);
+
+  const icon = document.createElementNS(SVG_NS, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('class', 'dock-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = item.svg; // static markup defined above
+  btn.appendChild(icon);
+
+  const tab = item.tab;
+  btn.addEventListener('click', () => {
+    void invoke('open_social_window', { tab }).catch((err) => {
+      console.error(`[dock] open_social_window(${tab}) failed:`, err);
+    });
+  });
+  root.appendChild(btn);
+}
+
+// ============================================================================
+// Follow the cat: sit directly under the main window, centered, and hide with it.
+// (`getCurrentWindow()` is the import form of `window.__TAURI__.window.getCurrent()`;
+// the global isn't available because `withGlobalTauri` is off in tauri.conf.json.)
+// ============================================================================
+
+/** Payload of get_main_window_position / main-window-moved (physical pixels). */
+interface MainWindowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale_factor?: number;
+  work_area?: { x: number; y: number; width: number; height: number };
+  hidden?: boolean;
+}
+
+const dockWindow = getCurrentWindow();
+let dockSize: { width: number; height: number } | null = null;
+let dockSizeScale = 0;
+let pendingRect: MainWindowRect | null = null;
+let positioning = false;
+
+/** Moves the dock under the cat. Rapid move events are coalesced (only the latest rect is applied). */
+async function placeUnderCat(rect: MainWindowRect): Promise<void> {
+  pendingRect = rect;
+  if (positioning) return;
+  positioning = true;
+  try {
+    while (pendingRect) {
+      const r = pendingRect;
+      pendingRect = null;
+      if (!dockSize || (r.scale_factor && r.scale_factor !== dockSizeScale)) {
+        dockSize = await dockWindow.outerSize();
+        dockSizeScale = r.scale_factor ?? 0;
+      }
+      // (x + w/2 - half the dock window's width, y + cat height). The 240px pill is centered in a
+      // 256px window, so centering the window centers the pill.
+      let x = Math.round(r.x + r.width / 2 - dockSize.width / 2);
+      let y = Math.round(r.y + r.height);
+      // Keep it on the cat's screen when the cat sits at the very bottom or side.
+      const wa = r.work_area;
+      if (wa) {
+        x = Math.max(wa.x, Math.min(x, wa.x + wa.width - dockSize.width));
+        y = Math.min(y, wa.y + wa.height - dockSize.height);
+      }
+      await dockWindow.setPosition(new PhysicalPosition(x, y));
+    }
+  } catch (err) {
+    console.error('[dock] could not follow the cat window:', err);
+  } finally {
+    positioning = false;
+  }
+}
+
+void listen<MainWindowRect>('main-window-moved', (ev) => void placeUnderCat(ev.payload));
+void listen('main-window-hidden', () => void dockWindow.hide());
+void listen('main-window-shown', () => void dockWindow.show());
+
+void invoke<MainWindowRect>('get_main_window_position')
+  .then(async (rect) => {
+    await placeUnderCat(rect);
+    if (rect.hidden) await dockWindow.hide();
+  })
+  .catch((err) => console.error('[dock] get_main_window_position failed:', err));

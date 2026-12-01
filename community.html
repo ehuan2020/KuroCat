@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moyu Office — Community</title>
+    <!-- Dark from the first paint, so the window never flashes white before communityMain.ts styles load. -->
+    <style>
+      html, body { background: #111; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <!-- Legacy single-view window (replaced by social.html); kept until the shared window is confirmed. -->
+    <script type="module">
+      import { mountCommunity } from '/src/communityMain.ts';
+      mountCommunity(document.body);
+    </script>
+  </body>
+</html>

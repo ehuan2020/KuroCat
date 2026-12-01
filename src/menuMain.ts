@@ -1190,6 +1190,46 @@ async function bootstrap(): Promise<void> {
     if (actionRow) actionRow.classList.add('single-action');
   }
 
+  // "Open Chat" menu item: added as a full-width row under the footer's Update/Quit buttons.
+  // Clicks are handled by the 'open-chat' case in the data-action switch below.
+  const menuFooterEl = document.querySelector<HTMLDivElement>('.tab-footer');
+  if (menuFooterEl) {
+    const openChatBtn = document.createElement('button');
+    openChatBtn.className = 'footer-btn';
+    openChatBtn.dataset.action = 'open-chat';
+    openChatBtn.type = 'button';
+    openChatBtn.textContent = 'Open Chat';
+    openChatBtn.style.gridColumn = '1 / -1';
+    menuFooterEl.appendChild(openChatBtn);
+
+    // "Open Match" menu item, same style, handled by the 'open-match' case below.
+    const openMatchBtn = document.createElement('button');
+    openMatchBtn.className = 'footer-btn';
+    openMatchBtn.dataset.action = 'open-match';
+    openMatchBtn.type = 'button';
+    openMatchBtn.textContent = 'Open Match';
+    openMatchBtn.style.gridColumn = '1 / -1';
+    menuFooterEl.appendChild(openMatchBtn);
+
+    // "Open Community" menu item, same style, handled by the 'open-community' case below.
+    const openCommunityBtn = document.createElement('button');
+    openCommunityBtn.className = 'footer-btn';
+    openCommunityBtn.dataset.action = 'open-community';
+    openCommunityBtn.type = 'button';
+    openCommunityBtn.textContent = 'Open Community';
+    openCommunityBtn.style.gridColumn = '1 / -1';
+    menuFooterEl.appendChild(openCommunityBtn);
+
+    // "Open Profile" menu item, same style, handled by the 'open-profile' case below.
+    const openProfileBtn = document.createElement('button');
+    openProfileBtn.className = 'footer-btn';
+    openProfileBtn.dataset.action = 'open-profile';
+    openProfileBtn.type = 'button';
+    openProfileBtn.textContent = 'Open Profile';
+    openProfileBtn.style.gridColumn = '1 / -1';
+    menuFooterEl.appendChild(openProfileBtn);
+  }
+
   let resolveInitReady!: () => void;
   const initReadyPromise = new Promise<void>((resolve) => {
     resolveInitReady = resolve;
@@ -1548,6 +1588,26 @@ async function bootstrap(): Promise<void> {
           break;
         case 'quit':
           void invoke('quit_app');
+          break;
+        case 'open-chat':
+          void invoke('open_social_window', { tab: 'chat' }).catch((err) => {
+            console.error('[menu] open_social_window(chat) failed:', err);
+          });
+          break;
+        case 'open-match':
+          void invoke('open_social_window', { tab: 'match' }).catch((err) => {
+            console.error('[menu] open_social_window(match) failed:', err);
+          });
+          break;
+        case 'open-community':
+          void invoke('open_social_window', { tab: 'community' }).catch((err) => {
+            console.error('[menu] open_social_window(community) failed:', err);
+          });
+          break;
+        case 'open-profile':
+          void invoke('open_social_window', { tab: 'profile' }).catch((err) => {
+            console.error('[menu] open_social_window(profile) failed:', err);
+          });
           break;
       }
     });

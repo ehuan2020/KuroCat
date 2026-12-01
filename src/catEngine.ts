@@ -221,6 +221,23 @@ const BODY_SLICES: Array<{ t: number; hw: number }> = [
   { t: 1.00, hw: 46 }, // cozy bottom rest
 ];
 
+// Leaf-eared bunny silhouette (egg/pear body: narrow rounded crown -> widest low belly -> flat-ish seat)
+const BUNNY_CROWN_T = 0.05;
+const BUNNY_SLICES: Array<{ t: number; hw: number }> = [
+  { t: 0.09, hw: 37 },
+  { t: 0.14, hw: 51 },
+  { t: 0.21, hw: 59 },
+  { t: 0.30, hw: 63 },
+  { t: 0.40, hw: 69 },
+  { t: 0.51, hw: 75 },
+  { t: 0.62, hw: 80 },
+  { t: 0.73, hw: 83 },
+  { t: 0.83, hw: 82 },
+  { t: 0.91, hw: 76 },
+  { t: 0.97, hw: 63 },
+  { t: 1.00, hw: 46 },
+];
+
 type RenderPacingTier = 'action' | 'ambient' | 'idle' | 'sleep';
 
 const ACTION_RENDER_AFTER_MS = 2200;
@@ -5027,10 +5044,11 @@ export class KuroCatEngine {
     // when paws cover the eyes (privacy mode) or hug a Churu treat stick, keep collar behind paws & treat.
     const drawCollarNameTag = () => {
       if (!this.nameTag2d.isCollarActive()) return;
-      const neckPt = this.spinePoint(0.38, breath);
+      const bunny = this.isBunnyLook;
+      const neckPt = this.spinePoint(bunny ? 0.58 : 0.38, breath);
       this.nameTag2d.step(this.lastDt, neckPt.x + purrShift, this.scruffSwing, this.scruffAmount);
       const chub = this.customSkin?.contour.bodyChubbiness ?? 1.0;
-      this.nameTag2d.drawCollarTag(ctx, neckPt.x + purrShift, neckPt.y, 52 * chub, this.headTilt);
+      this.nameTag2d.drawCollarTag(ctx, neckPt.x + purrShift, neckPt.y, bunny ? 74 : 52 * chub, this.headTilt);
     };
     const pawsCoverCollar =
       (this.privacyMode && peekP < 0.25) ||
@@ -5617,6 +5635,25 @@ export class KuroCatEngine {
       ctx.moveTo(startX + 4, startY - 4);
       ctx.bezierCurveTo(cp1X - 2, cp1Y - 4, cp2X - 3, cp2Y - 4, endX - 3, endY - 4);
       ctx.stroke();
+    } else if (this.isBunnyLook) {
+      // Bunny has no resting tail: the leafy "third hand" only fades in while patting a key or thumping.
+      const show = Math.min(1, Math.max(smoothR, thumpBlend, this.stretchAmount) * 1.6);
+      if (show > 0.02) {
+        ctx.globalAlpha *= show;
+        const tailGrad = ctx.createLinearGradient(startX, startY, endX, endY);
+        tailGrad.addColorStop(0.0, '#c8e860');
+        tailGrad.addColorStop(1.0, '#88dd40');
+        ctx.strokeStyle = tailGrad;
+        ctx.lineWidth = 15.0;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, endX, endY);
+        ctx.stroke();
+        ctx.fillStyle = '#7ccf3c';
+        ctx.beginPath();
+        ctx.ellipse(endX, endY, 9.5 * (1 + tipSquash * 0.16), 8.5 * (1 - tipSquash * 0.12), tipAngle, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       ctx.strokeStyle = '#141314';
       ctx.lineWidth = 16.0;
@@ -5647,6 +5684,10 @@ export class KuroCatEngine {
   private drawCatBody(ctx: CanvasRenderingContext2D, breath: number, purrShift: number): void {
     if (this.customSkin) {
       this.drawCustomCatBody(ctx, this.customSkin, breath, purrShift);
+      return;
+    }
+    if (this.isBunnyLook) {
+      this.drawBunnyBody(ctx, breath, purrShift);
       return;
     }
     const isRagdoll = this.catBreed === 'ragdoll';
@@ -6048,6 +6089,452 @@ export class KuroCatEngine {
 
     ctx.restore(); // end head
 
+    ctx.restore();
+  }
+
+  /** The built-in default (black) appearance is drawn as the leaf-eared green bunny. */
+  private get isBunnyLook(): boolean {
+    return this.catBreed === 'black' && !this.customSkin;
+  }
+
+  /** Leaf-eared bunny: egg body, leaf ears, grumpy V-brow face, round feet. Driven by the same spine/state as the cat. */
+  private drawBunnyBody(ctx: CanvasRenderingContext2D, breath: number, purrShift: number): void {
+    const headCenter = this.spinePoint(0.24, breath);
+    const hcx = headCenter.x + purrShift;
+    const hcy = headCenter.y;
+    const tilt = this.headTilt;
+    const scruffSlim = Math.min(1, this.scruffAmount) * 0.14;
+    const bellySwell = 1 + this.typingHunch * 0.04 + this.sleepAmount * 0.085 - scruffSlim;
+
+    // Rotate upper-body points around the head center by headTilt (fades out down the torso)
+    const tiltPt = (x: number, y: number, w: number): Vec2 => {
+      const ang = tilt * w;
+      if (Math.abs(ang) < 1e-5) return { x, y };
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const rx = x - hcx;
+      const ry = y - hcy;
+      return { x: hcx + rx * c - ry * s, y: hcy + rx * s + ry * c };
+    };
+    const tiltW = (t: number) => (t <= 0.3 ? 1 : t >= 0.5 ? 0 : (0.5 - t) / 0.2);
+
+    const leftPts: Vec2[] = [];
+    const rightPts: Vec2[] = [];
+    for (const slice of BUNNY_SLICES) {
+      const sp = this.spinePoint(slice.t, breath);
+      const hw = slice.hw * (slice.t > 0.45 ? bellySwell : 1);
+      const w = tiltW(slice.t);
+      leftPts.push(tiltPt(sp.x + purrShift - hw, sp.y, w));
+      rightPts.push(tiltPt(sp.x + purrShift + hw, sp.y, w));
+    }
+    const crownSp = this.spinePoint(BUNNY_CROWN_T, breath);
+    const crown = tiltPt(crownSp.x + purrShift, crownSp.y, 1);
+    const basePt = this.spinePoint(1.0, breath);
+    const bottom = { x: basePt.x + purrShift, y: basePt.y + 5 };
+
+    ctx.save();
+
+    // 1) Small round feet, mostly tucked under the body (dangle when scruffed)
+    const sc = Math.min(1, this.scruffAmount);
+    const footDrop = sc * 12.0;
+    const footSway = sc * this.scruffSwing * 14;
+    const footRot = sc * this.scruffSwing * 0.24;
+    for (const sgn of [-1, 1]) {
+      const fx = basePt.x + sgn * 28 + footSway;
+      const fy = basePt.y + 6 + footDrop;
+      const fg = ctx.createRadialGradient(fx - 4, fy - 4, 1, fx, fy, 18);
+      fg.addColorStop(0, '#e6f590');
+      fg.addColorStop(1, '#bcdc56');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 17 * (1 - sc * 0.14), 11 * (1 + sc * 0.24), footRot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2) Leaf ears (drawn before the body so their narrow bases tuck under the crown)
+    const nowEar = performance.now();
+    const earAct = this.idleAct;
+    const earActU = earAct && earAct.kind === 'ear' ? Math.max(0, Math.min(1, (nowEar - earAct.t0) / earAct.dur)) : 0;
+    const lFlick = earAct && earAct.kind === 'ear' && earAct.side === -1 ? Math.sin(earActU * Math.PI * 3) * 0.24 * (1 - earActU) : 0;
+    const rFlick = earAct && earAct.kind === 'ear' && earAct.side === 1 ? Math.sin(earActU * Math.PI * 3) * 0.24 * (1 - earActU) : 0;
+    const lTwitch = Math.sin(this.earTwitchLeft * Math.PI) * 0.12 + lFlick + this.groomEarPressLeft * 0.44;
+    const rTwitch = Math.sin(this.earTwitchRight * Math.PI) * 0.12 + rFlick + this.groomEarPressRight * 0.44;
+    const earPerk = this.earPerkSpring.x;
+    const earLen = 94 * (1 - this.typingHunch * 0.1) * (1 - Math.max(0, -earPerk) * 0.12);
+    const earSpread = 0.56 - earPerk * 0.55 + this.sleepAmount * 0.32;
+
+    ctx.save();
+    ctx.translate(hcx, hcy);
+    ctx.rotate(tilt);
+    const crownLocalY = crownSp.y - hcy;
+    this.drawBunnyEar(ctx, -1, -16 + this.faceTurnX * 0.18, crownLocalY + 10, -(earSpread + lTwitch), earLen);
+    this.drawBunnyEar(ctx, 1, 16 + this.faceTurnX * 0.18, crownLocalY + 10, earSpread + rTwitch, earLen);
+    this.drawHeadphonesBack(ctx);
+    ctx.restore();
+
+    // 3) Egg body: smooth closed spline through crown -> right side -> bottom -> left side
+    const loop: Vec2[] = [crown, ...rightPts, bottom, ...leftPts.slice().reverse()];
+    const traceBody = () => {
+      ctx.beginPath();
+      const n = loop.length;
+      const last = loop[n - 1];
+      ctx.moveTo((last.x + loop[0].x) * 0.5, (last.y + loop[0].y) * 0.5);
+      for (let i = 0; i < n; i++) {
+        const p = loop[i];
+        const q = loop[(i + 1) % n];
+        ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) * 0.5, (p.y + q.y) * 0.5);
+      }
+      ctx.closePath();
+    };
+
+    const bellyHi = this.spinePoint(0.5, breath);
+    const bellyMid = this.spinePoint(0.64, breath);
+    const bodyGrad = ctx.createRadialGradient(hcx - 18, bellyHi.y, 6, hcx - 4, bellyMid.y, 132);
+    bodyGrad.addColorStop(0.0, '#eef8a0');
+    bodyGrad.addColorStop(0.5, '#e2f38c');
+    bodyGrad.addColorStop(1.0, '#c8e860');
+    traceBody();
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    ctx.save();
+    traceBody();
+    ctx.clip();
+    // Green flush on the crown where the ears sprout (like a radish top)
+    const topTintEnd = this.spinePoint(0.36, breath);
+    const topTint = ctx.createLinearGradient(crown.x, crown.y, crown.x, topTintEnd.y);
+    topTint.addColorStop(0.0, 'rgba(112, 198, 52, 0.85)');
+    topTint.addColorStop(0.45, 'rgba(150, 214, 72, 0.35)');
+    topTint.addColorStop(1.0, 'rgba(170, 224, 90, 0)');
+    ctx.fillStyle = topTint;
+    ctx.fillRect(hcx - 120, crown.y - 20, 240, topTintEnd.y - crown.y + 24);
+    // Soft rim shading toward the lower sides
+    const sideShade = ctx.createRadialGradient(hcx, bellyMid.y - 10, 50, hcx, bellyMid.y - 10, 120);
+    sideShade.addColorStop(0.0, 'rgba(150, 196, 60, 0)');
+    sideShade.addColorStop(1.0, 'rgba(150, 196, 60, 0.22)');
+    ctx.fillStyle = sideShade;
+    ctx.fillRect(hcx - 130, crown.y, 260, bottom.y - crown.y + 10);
+    // Glossy vinyl sheen on the upper-left shoulder
+    const hiPt = tiltPt(hcx - 32, this.spinePoint(0.3, breath).y, 1);
+    const sheen = ctx.createRadialGradient(hiPt.x, hiPt.y, 2, hiPt.x, hiPt.y, 30);
+    sheen.addColorStop(0, 'rgba(255, 255, 235, 0.42)');
+    sheen.addColorStop(1, 'rgba(255, 255, 235, 0)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.ellipse(hiPt.x, hiPt.y, 22, 32, -0.35 + tilt, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 4) Face (head space: origin at head center, rotated by head tilt)
+    ctx.save();
+    ctx.translate(hcx, hcy);
+    ctx.rotate(tilt);
+    this.drawBunnyFace(ctx);
+    this.drawHeadphonesFront(ctx);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  private drawBunnyEar(
+    ctx: CanvasRenderingContext2D,
+    side: -1 | 1,
+    baseX: number,
+    baseY: number,
+    angle: number,
+    len: number,
+  ): void {
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(angle);
+    ctx.scale(side, 1);
+    // Leaf / teardrop: narrow stem at the head, broad rounded blade near the tip
+    ctx.beginPath();
+    ctx.moveTo(-7, 6);
+    ctx.bezierCurveTo(-12, -len * 0.22, -27, -len * 0.46, -25, -len * 0.76);
+    ctx.bezierCurveTo(-23, -len * 1.04, 18, -len * 1.08, 23, -len * 0.8);
+    ctx.bezierCurveTo(27, -len * 0.55, 13, -len * 0.24, 8, 6);
+    ctx.closePath();
+    const g = ctx.createRadialGradient(-2, -len * 0.66, 3, -1, -len * 0.55, len * 0.62);
+    g.addColorStop(0, '#88dd40');
+    g.addColorStop(1, '#4ab820');
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Lighter rounded top lobe (catches the light like the reference)
+    ctx.save();
+    ctx.clip();
+    const lobe = ctx.createRadialGradient(-4, -len * 0.86, 2, -4, -len * 0.86, 22);
+    lobe.addColorStop(0, 'rgba(170, 236, 110, 0.75)');
+    lobe.addColorStop(1, 'rgba(170, 236, 110, 0)');
+    ctx.fillStyle = lobe;
+    ctx.fillRect(-30, -len * 1.1, 60, 40);
+    ctx.restore();
+
+    // Subtle leaf vein / fold sweeping up the blade
+    ctx.strokeStyle = 'rgba(150, 226, 96, 0.7)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(3, -len * 0.1);
+    ctx.quadraticCurveTo(8, -len * 0.5, -6, -len * 0.84);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawBunnyFace(ctx: CanvasRenderingContext2D): void {
+    const ink = '#1a1a0a';
+    const browInk = '#2a2a1a';
+    const wShift = this.faceTurnX * 0.72;
+    const drop = this.typingHunch * 5; // looks down at the keyboard while typing
+    const browBaseY = 27 + drop;
+    const eyeY = 36 + drop;
+    const noseY = 51 + drop;
+    const eyeSpread = 27;
+
+    const nowEye = performance.now();
+    const slowBlinkVal =
+      this.idleAct && this.idleAct.kind === 'slowBlink'
+        ? 0.92 * Math.sin(Math.max(0, Math.min(1, (nowEye - this.idleAct.t0) / this.idleAct.dur)) * Math.PI)
+        : 0;
+    const blinkVal = Math.max(this.isBlinking ? 1 - Math.abs(this.blinkProgress - 1) : 0, slowBlinkVal);
+    const yawnClose = Math.min(1, this.yawnAmount * 1.45);
+    const stretchClose = Math.min(1, this.stretchAmount * 1.25);
+    const groomClose = Math.min(0.85, this.groomAmount * 0.95);
+    const closedness = Math.max(blinkVal, this.privacyClose, this.sleepAmount, this.dozeLidClose, yawnClose, stretchClose, groomClose);
+    const happy = Math.min(1, Math.max(this.squintAmount * 1.1, this.chinAmount * 1.2, this.treatBlissAmt * 1.3, this.kneadAmount * 0.9));
+    const curious = Math.min(1, this.curiousAmount);
+    const scruff = Math.min(1, this.scruffAmount);
+    const cross = this.crossAmount;
+    const dizzy = this.dizzyAmount;
+    // 1 = full grumpy V, 0 = neutral, negative = happy inverted V
+    const anger = (1 - happy) * (1 - happy) * (0.78 + cross * 0.22) * (1 - curious * 0.35) - happy * 0.9;
+
+    // Blush when content / shy
+    const blushAmt = Math.max(happy * 0.8, this.privacyClose * 0.9);
+    if (blushAmt > 0.08) {
+      ctx.fillStyle = `rgba(255, 168, 150, ${(0.32 * blushAmt).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(wShift - 44, eyeY + 13, 9, 5, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(wShift + 44, eyeY + 13, 9, 5, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Eyes
+    const rx = 8.6 * (1 + curious * 0.25 + happy * 0.12 + scruff * 0.2);
+    const ry = 5.6 * (1 + curious * 0.55 + happy * 0.5 + scruff * 0.45);
+    const lookX = this.eyeLookX * (1 - this.boopCrossEye) * 2.4;
+    const lookY = this.eyeLookY * (1 - this.boopCrossEye) * 1.6 + this.boopCrossEye * 0.8;
+    const forceOpen = this.boopCrossEye > 0.05 || dizzy > 0.05;
+
+    for (let idx = 0; idx < 2; idx++) {
+      const side: -1 | 1 = idx === 0 ? -1 : 1;
+      const ex = wShift + side * eyeSpread + lookX - side * this.boopCrossEye * 3.5;
+      const ey = eyeY + lookY;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.lineCap = 'round';
+
+      const closedEff = dizzy > 0.05 ? 0 : closedness;
+      if (!forceOpen && (this.privacyClose > 0.45 || this.sleepAmount > 0.52)) {
+        // Sleepy closed lids
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-rx - 1, -0.5);
+        ctx.quadraticCurveTo(0, 3.6, rx + 1, -0.5);
+        ctx.stroke();
+      } else if (!forceOpen && (yawnClose > 0.48 || stretchClose > 0.52 || this.treatBlissAmt > 0.36)) {
+        // Squeezed-shut ^ ^ arcs
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-rx - 1, 2);
+        ctx.quadraticCurveTo(0, -4.5, rx + 1, 2);
+        ctx.stroke();
+      } else {
+        const openRy = Math.max(0.9, ry * (1 - closedEff));
+        ctx.save();
+        if (anger > 0.04) {
+          // Slanted upper lid: inner corner pressed down for the grumpy squint
+          const innerY = -openRy + openRy * 0.85 * anger;
+          const outerY = -openRy - 1.5;
+          const leftY = side < 0 ? outerY : innerY;
+          const rightY = side < 0 ? innerY : outerY;
+          ctx.beginPath();
+          ctx.moveTo(-rx - 3, leftY);
+          ctx.lineTo(rx + 3, rightY);
+          ctx.lineTo(rx + 3, openRy + 3);
+          ctx.lineTo(-rx - 3, openRy + 3);
+          ctx.closePath();
+          ctx.clip();
+        }
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, openRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (dizzy > 0.02 && openRy > 2) {
+          this.drawDizzySpiralEye(ctx, rx + 1, openRy + 1, side, '#eef8a0', dizzy);
+        } else if (openRy > 2.4) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.beginPath();
+          ctx.arc(rx * 0.32 + this.eyeLookX * 0.8, -openRy * 0.12, 1.3 + curious * 0.6 + happy * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Brow: thick rounded bar angled into a V (angry) or inverted V (happy)
+      const browAng = side * 0.44 * Math.max(-0.8, Math.min(1, anger));
+      const bx = wShift + side * (eyeSpread - 1) + lookX * 0.4;
+      const by = browBaseY - happy * 3 - curious * 2.5 - scruff * 2 + Math.max(0, anger) * 1.5;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(-browAng);
+      ctx.strokeStyle = browInk;
+      ctx.lineWidth = 5.2;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha *= 1 - Math.min(0.6, this.sleepAmount * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(-9.5, 0);
+      ctx.lineTo(9.5, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Furrow creases between the brows when grumpy
+    if (anger > 0.3) {
+      ctx.strokeStyle = `rgba(150, 186, 60, ${(0.55 * Math.min(1, anger)).toFixed(3)})`;
+      ctx.lineWidth = 1.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(wShift - 3, browBaseY + 1);
+      ctx.lineTo(wShift - 2.2, browBaseY + 7);
+      ctx.moveTo(wShift + 3, browBaseY + 1);
+      ctx.lineTo(wShift + 2.2, browBaseY + 7);
+      ctx.stroke();
+    }
+
+    // Nose bump: puffy double-mound (mustache-like) between and below the eyes
+    const treatSniffY =
+      this.treatPhase === 'approach'
+        ? Math.sin(this.treatSniffPhase) * 1.1
+        : this.treatPhase === 'licking'
+          ? Math.sin(this.treatLickPhase) * 0.8
+          : 0;
+    const noseWiggleY = -1.4 * this.boopCrossEye - 1.3 * Math.max(this.yawnAmount, this.tailYowlAmount * 0.85) + treatSniffY;
+    const nx = wShift + lookX * 0.3;
+    const ny = noseY + noseWiggleY;
+    const nosePath = (dy: number) => {
+      ctx.beginPath();
+      for (const [ex, ey, erx, ery, er] of [
+        [nx - 10.5, ny + 2 + dy, 13, 8.6, 0.12],
+        [nx + 10.5, ny + 2 + dy, 13, 8.6, -0.12],
+        [nx, ny - 4.5 + dy, 9, 7.8, 0],
+      ]) {
+        ctx.moveTo(ex + erx * Math.cos(er), ey + erx * Math.sin(er));
+        ctx.ellipse(ex, ey, erx, ery, er, 0, Math.PI * 2);
+      }
+    };
+    ctx.fillStyle = 'rgba(140, 178, 48, 0.35)';
+    nosePath(2.2);
+    ctx.fill();
+    const noseGrad = ctx.createLinearGradient(nx, ny - 10, nx, ny + 9);
+    noseGrad.addColorStop(0, '#e2f290');
+    noseGrad.addColorStop(1, '#b8d050');
+    ctx.fillStyle = noseGrad;
+    nosePath(0);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(126, 160, 40, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(nx - 3, ny + 10);
+    ctx.quadraticCurveTo(nx, ny + 6.2, nx + 3, ny + 10);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 240, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(nx - 11, ny - 0.5, 4.6, 2.2, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // No resting mouth — only the yawn / yowl / lick mouth appears, tucked under the nose
+    ctx.save();
+    ctx.translate(0, ny + 11 - 15);
+    this.drawYawnOrLickMouth(ctx, nx, '#4a6a20');
+    ctx.restore();
+  }
+
+  /** Stubby rounded bunny arm (no fingers) from shoulder to a round paw end, same gradient family as the body. */
+  private drawBunnyArm(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    sy: number,
+    px: number,
+    py: number,
+    squash: number,
+    isSmear: boolean,
+  ): void {
+    const dx = px - sx;
+    const dy = py - sy;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const rS = 16.5;
+    const pawRx = 15.0 * (1 + squash * 0.14);
+    const pawRy = 13.5 * (1 - squash * 0.12);
+    const rP = (pawRx + pawRy) * 0.5;
+    const midX = (sx + px) * 0.5;
+    const midY = (sy + py) * 0.5;
+
+    const tracePath = (ox: number, oy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(sx + nx * rS + ox, sy + ny * rS + oy);
+      ctx.quadraticCurveTo(midX + nx * (rS + rP) * 0.52 + ox, midY + ny * (rS + rP) * 0.52 + oy, px + nx * rP + ox, py + ny * rP + oy);
+      ctx.lineTo(px - nx * rP + ox, py - ny * rP + oy);
+      ctx.quadraticCurveTo(midX - nx * (rS + rP) * 0.52 + ox, midY - ny * (rS + rP) * 0.52 + oy, sx - nx * rS + ox, sy - ny * rS + oy);
+      ctx.closePath();
+      ctx.moveTo(sx + rS + ox, sy + oy);
+      ctx.arc(sx + ox, sy + oy, rS, 0, Math.PI * 2, true);
+      ctx.moveTo(px + pawRx + ox, py + oy);
+      ctx.ellipse(px + ox, py + oy, pawRx, pawRy, 0, 0, Math.PI * 2, true);
+    };
+
+    ctx.save();
+    if (isSmear) ctx.globalAlpha *= 0.5;
+
+    // Soft contact shadow so the same-colored arm reads in front of the body
+    if (!isSmear) {
+      ctx.fillStyle = 'rgba(112, 156, 36, 0.24)';
+      tracePath(1.5, 3);
+      ctx.fill('nonzero');
+    }
+
+    const g = ctx.createLinearGradient(midX - 16, midY - 18, midX + 14, midY + 16);
+    g.addColorStop(0, '#f0faa8');
+    g.addColorStop(0.55, '#ddf084');
+    g.addColorStop(1, '#c2e05a');
+    ctx.fillStyle = g;
+    tracePath(0, 0);
+    ctx.fill('nonzero');
+
+    if (!isSmear) {
+      // Glossy highlight on the rounded paw end
+      ctx.fillStyle = 'rgba(255, 255, 238, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(px - pawRx * 0.3, py - pawRy * 0.38, pawRx * 0.38, pawRy * 0.24, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      // Faint underside contour on the paw so it separates from the keys / belly
+      ctx.strokeStyle = 'rgba(128, 170, 48, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(px, py, pawRx, pawRy, 0, Math.PI * 0.1, Math.PI * 0.9);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -7791,6 +8278,10 @@ export class KuroCatEngine {
       this.drawCustomPlumpArm(ctx, this.customSkin, side, sx, sy, px, py, squash, withCrease, isSmear);
       return;
     }
+    if (this.isBunnyLook) {
+      this.drawBunnyArm(ctx, sx, sy, px, py, squash, isSmear);
+      return;
+    }
 
     const isRagdoll = this.catBreed === 'ragdoll';
     ctx.save();
@@ -8005,6 +8496,13 @@ export class KuroCatEngine {
       this.drawCustomBentArm(ctx, this.customSkin, paw, breath, alpha);
       return;
     }
+    if (this.isBunnyLook) {
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      this.drawBunnyArm(ctx, sh.x, sh.y, cp.x, cp.y, 0, false);
+      ctx.restore();
+      return;
+    }
 
     const isRagdoll = this.catBreed === 'ragdoll';
     ctx.save();
@@ -8084,6 +8582,19 @@ export class KuroCatEngine {
 
         if (this.customSkin) {
           this.drawCustomIdleLegDetails(ctx, this.customSkin, paw, topSp, midSp, botSp, sign, outerTopX, outerBotX, innerTopX, innerBotX);
+        } else if (this.isBunnyLook) {
+          // Stubby idle arms sticking out from the sides, pointing slightly down & outward.
+          const armSp = this.spinePoint(0.6, breath);
+          const sway = Math.sin(this.elapsed * 1.6 + (sign < 0 ? 0 : Math.PI)) * 1.2;
+          this.drawBunnyArm(
+            ctx,
+            armSp.x + sign * 62,
+            armSp.y - 4,
+            armSp.x + sign * 106,
+            armSp.y + 16 + sway,
+            0,
+            false,
+          );
         } else {
           // Signature warm taupe-brown oval leg patch on viewer's RIGHT seated front leg (1:1 match to user's real Ragdoll!)
           const isRagdoll = this.catBreed === 'ragdoll';
@@ -8186,6 +8697,25 @@ export class KuroCatEngine {
   /** Crisp plush paw dome + cute curved toe-clefts when covering eyes in Privacy Mode (high contrast on both Black & Light coats!). */
   private drawPrivacyPawCap(ctx: CanvasRenderingContext2D, paw: PawState, px: number, py: number): void {
     const sign = paw.side === 'left' ? -1 : 1;
+    if (this.isBunnyLook) {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(-sign * 0.18);
+      const g = ctx.createRadialGradient(-5, -6, 2, 0, 0, 19);
+      g.addColorStop(0, '#eef8a0');
+      g.addColorStop(1, '#c8e860');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 18.2, 15.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(132, 172, 52, 0.6)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 18.2, 15.2, 0, Math.PI * 0.05, Math.PI * 0.95);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     const isRagdoll = this.catBreed === 'ragdoll';
     const fill = this.customSkin ? this.customSkin.pawColor : isRagdoll ? '#fcfaf4' : '#141314';
     const isDarkPaw =
@@ -8250,8 +8780,14 @@ export class KuroCatEngine {
     const alpha = Math.max(0, Math.min(1, (peekP - 0.22) / 0.38));
     const slide = (1 - Math.min(1, peekP)) * 22;
 
-    const isRagdoll = this.catBreed === 'ragdoll';
-    const fill = this.customSkin ? this.customSkin.pawColor : isRagdoll ? '#f9f6ef' : '#08080a';
+    const isRagdoll = this.catBreed === 'ragdoll' || this.isBunnyLook;
+    const fill = this.customSkin
+      ? this.customSkin.pawColor
+      : this.isBunnyLook
+        ? '#dcf280'
+        : isRagdoll
+          ? '#f9f6ef'
+          : '#08080a';
     const isDarkPaw =
       !isRagdoll &&
       (!this.customSkin ||
@@ -8265,12 +8801,16 @@ export class KuroCatEngine {
       ? this.customSkin?.armCreaseColor || 'rgba(215, 218, 226, 0.36)'
       : this.customSkin
         ? this.customSkin.pawOutlineColor || this.customSkin.outlineColor || 'rgba(72, 62, 56, 0.55)'
-        : 'rgba(93, 81, 72, 0.65)';
+        : this.isBunnyLook
+          ? 'rgba(124, 168, 44, 0.65)'
+          : 'rgba(93, 81, 72, 0.65)';
     const toeInk = isDarkPaw
       ? this.customSkin?.armCreaseColor || 'rgba(220, 224, 232, 0.38)'
       : this.customSkin
         ? this.customSkin.pawOutlineColor || this.customSkin.outlineColor || 'rgba(92, 80, 70, 0.50)'
-        : 'rgba(110, 96, 86, 0.50)';
+        : this.isBunnyLook
+          ? 'rgba(0, 0, 0, 0)'
+          : 'rgba(110, 96, 86, 0.50)';
 
     ctx.save();
     ctx.globalAlpha = alpha;
