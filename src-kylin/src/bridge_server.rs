@@ -231,15 +231,6 @@ pub fn build_tauri_shim_js(label: &str, token: &str) -> String {
   if (typeof window.queueMicrotask !== 'function') {{
     window.queueMicrotask = function(fn) {{ Promise.resolve().then(fn); }};
   }}
-  if (typeof window.WeakRef !== 'function') {{
-    window.WeakRef = function(target) {{ this._t = target; }};
-    window.WeakRef.prototype.deref = function() {{ return this._t; }};
-  }}
-  if (typeof window.FinalizationRegistry !== 'function') {{
-    window.FinalizationRegistry = function() {{}};
-    window.FinalizationRegistry.prototype.register = function() {{}};
-    window.FinalizationRegistry.prototype.unregister = function() {{ return false; }};
-  }}
   if (
     typeof CanvasRenderingContext2D !== 'undefined' &&
     typeof CanvasRenderingContext2D.prototype.roundRect !== 'function'
@@ -425,46 +416,6 @@ pub fn build_tauri_shim_js(label: &str, token: &str) -> String {
       }});
     }});
   }}
-
-  var diagCount = 0;
-  function sendDiag(level, parts) {{
-    if (diagCount >= 24) return;
-    diagCount++;
-    try {{
-      var text = '';
-      for (var i = 0; i < parts.length; i++) {{
-        var p = parts[i];
-        if (i > 0) text += ' ';
-        if (p instanceof Error) {{
-          text += (p.message || String(p));
-        }} else if (typeof p === 'string') {{
-          text += p;
-        }} else {{
-          try {{ text += String(p); }} catch (_) {{ text += '[obj]'; }}
-        }}
-      }}
-      if (!text) return;
-      invoke('__kuro_diag', {{ level: level, msg: text.slice(0, 480) }}).catch(function() {{}});
-    }} catch (_) {{}}
-  }}
-  ['info', 'warn', 'error'].forEach(function(level) {{
-    var orig = console && typeof console[level] === 'function' ? console[level].bind(console) : null;
-    if (!orig) return;
-    console[level] = function() {{
-      orig.apply(console, arguments);
-      var first = arguments.length > 0 ? String(arguments[0] || '') : '';
-      if (
-        first.indexOf('[KuroCat-3D]') !== -1 ||
-        first.indexOf('THREE.WebGLProgram') !== -1 ||
-        first.indexOf('THREE.WebGLRenderer') !== -1
-      ) {{
-        sendDiag(level, arguments);
-      }}
-    }};
-  }});
-  window.addEventListener('error', function(ev) {{
-    sendDiag('error', ['uncaught:', ev && ev.message ? ev.message : 'unknown']);
-  }});
 
   window.isTauri = true;
   window.__KUROCAT_KYLIN_V10__ = true;
@@ -798,31 +749,6 @@ fn handle_http_connection(
             .get("args")
             .cloned()
             .unwrap_or_else(|| serde_json::json!({}));
-
-        if cmd == "__kuro_diag" {
-            let level = args
-                .get("level")
-                .and_then(|v| v.as_str())
-                .unwrap_or("info");
-            let raw_msg = args.get("msg").and_then(|v| v.as_str()).unwrap_or("");
-            let sanitized: String = raw_msg
-                .chars()
-                .take(480)
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .collect();
-            if !sanitized.is_empty() {
-                eprintln!("[kurocat-kylin] [js:{}:{}] {}", label, level, sanitized);
-            }
-            write_http_response(
-                &mut stream,
-                "204 No Content",
-                "text/plain; charset=utf-8",
-                "Cache-Control: no-store\r\n",
-                b"",
-                false,
-            );
-            return;
-        }
 
         match dispatcher(label, cmd, args) {
             IpcReply::Json(json) => write_http_response(

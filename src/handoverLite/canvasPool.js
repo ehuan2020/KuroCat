@@ -12,9 +12,6 @@ let scratchTileBuf = null;
 let scratchFlowF32A = null;
 let scratchFlowF32B = null;
 let scratchFlowU8 = null;
-let scratchProjBase = null;
-let scratchProjFx = null;
-let scratchProjCell = null;
 
 /**
  * Acquires a zero-allocation scratch ImageData backed by a single reusable
@@ -48,18 +45,7 @@ export function acquireExpandRowScratch(width) {
   return { xBase: scratchFlowF32A, xMix: scratchFlowF32B, xCell: scratchFlowU8 };
 }
 
-/** Acquires reusable 1D per-column projection scratch buffers for guestCoatTurn.project(). */
-export function acquireProjectRowScratch(width) {
-  const n = Math.max(1, width | 0);
-  if (!scratchProjBase || scratchProjBase.length < n) {
-    scratchProjBase = new Float32Array(n);
-    scratchProjFx = new Float32Array(n);
-    scratchProjCell = new Uint8Array(n);
-  }
-  return { xBase: scratchProjBase, xFx: scratchProjFx, xCell: scratchProjCell };
-}
-
-export function acquirePooledCanvas(role, minWidth, minHeight, readFrequently = false, clear = true) {
+export function acquirePooledCanvas(role, minWidth, minHeight, readFrequently = false) {
   const w = Math.max(1, Math.ceil(minWidth));
   const h = Math.max(1, Math.ceil(minHeight));
   let entry = pool.get(role);
@@ -91,9 +77,7 @@ export function acquirePooledCanvas(role, minWidth, minHeight, readFrequently = 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
-  if (clear) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   return { canvas, ctx };
 }
 
@@ -111,9 +95,6 @@ export function releaseCanvasPool() {
   scratchFlowF32A = null;
   scratchFlowF32B = null;
   scratchFlowU8 = null;
-  scratchProjBase = null;
-  scratchProjFx = null;
-  scratchProjCell = null;
 }
 
 export function getCanvasPoolSize() {

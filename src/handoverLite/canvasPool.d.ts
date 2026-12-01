@@ -25,7 +25,6 @@ export function acquirePooledCanvas(
   minWidth: number,
   minHeight: number,
   readFrequently?: boolean,
-  clear?: boolean,
 ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
 
 export function acquireScratchTile(
@@ -37,12 +36,6 @@ export function acquireScratchTile(
 export function acquireExpandRowScratch(width: number): {
   xBase: Float32Array;
   xMix: Float32Array;
-  xCell: Uint8Array;
-};
-
-export function acquireProjectRowScratch(width: number): {
-  xBase: Float32Array;
-  xFx: Float32Array;
   xCell: Uint8Array;
 };
 

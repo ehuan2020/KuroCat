@@ -16,9 +16,4 @@ export function prepareCastGuest(
   nativeBody: CanvasImageSource,
   restBody?: CanvasImageSource,
   isCancelled?: () => boolean,
-  onSourcesDone?: () => void,
-): Promise<(((ctx: CanvasRenderingContext2D, seconds: number, behind?: (head: AccessoryHead) => void) => GuestState) & {
-  dispose?: () => void;
-  pump?: (budgetMs: number) => void;
-  isComplete?: () => boolean;
-}) | null>;
+): Promise<(((ctx: CanvasRenderingContext2D, seconds: number, behind?: (head: AccessoryHead) => void) => GuestState) & { dispose?: () => void }) | null>;

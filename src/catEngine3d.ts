@@ -470,7 +470,6 @@ function makeBlushTexture(): THREE.CanvasTexture {
  */
 function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    extensions: { derivatives: true } as unknown as THREE.ShaderMaterialParameters['extensions'],
     uniforms: {
       uSide: { value: side },
       uScale: { value: new THREE.Vector2(0.156 / EYE_MAX_RX, 0.136 / EYE_MAX_RY) },
@@ -506,11 +505,6 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: `
-      #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
-        #define EYE_FWIDTH(x) fwidth(x)
-      #else
-        #define EYE_FWIDTH(x) 0.026
-      #endif
       uniform float uSide;
       uniform vec2 uScale;
       uniform float uTilt;
@@ -539,7 +533,7 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
         vec2 p = rotEye / max(uScale, vec2(0.05));
 
         float r = length(p);
-        float aa = max(EYE_FWIDTH(r), 0.016);
+        float aa = max(fwidth(r), 0.016);
         float outerMask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
         if (outerMask < 0.004) discard;
 
@@ -581,13 +575,13 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
         } else {
           pr = length(pd);
         }
-        float paa = max(EYE_FWIDTH(pr), 0.032);
+        float paa = max(fwidth(pr), 0.032);
         float pupilMask = (1.0 - smoothstep(1.0 - paa, 1.0 + paa, pr)) * (1.0 - smoothstep(0.90, 0.96, r));
         col = mix(col, uPupilCol, pupilMask);
 
         if (uPupilShape > 3.5) {
           // Sparkling 4-point star highlight inside pupil
-          vec2 sp = max(abs(pd) * 1.18, vec2(1e-4));
+          vec2 sp = abs(pd) * 1.18;
           float starR = pow(pow(sp.x, 0.52) + pow(sp.y, 0.52), 1.92);
           float starMask = (1.0 - smoothstep(0.68, 0.84, starR)) * pupilMask;
           col = mix(col, vec3(1.0), starMask * 0.92);
@@ -622,7 +616,7 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
           float ang = atan(p.y, p.x);
           float spiralCoord = r * turns + (uSide * ang - uDizzyPhase) / 6.2831853;
           float dArm = abs(fract(spiralCoord + 0.5) - 0.5);
-          float fw = max(EYE_FWIDTH(r) * turns, 0.045);
+          float fw = max(fwidth(r) * turns, 0.045);
           float armW = mix(0.24, 0.19, r);
           float armMask = 1.0 - smoothstep(armW - fw, armW + fw, dArm);
           float centerDot = 1.0 - smoothstep(0.06, 0.12, r);
@@ -951,142 +945,6 @@ function buildTreatCrimpTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-interface WebGLRendererAttempt {
-  api: 'webgl2' | 'webgl1';
-  contextName: 'webgl2' | 'webgl' | 'experimental-webgl';
-  antialias: boolean;
-  attrs: WebGLContextAttributes;
-}
-
-function createResilientWebGLRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
-  // Linux / KylinOS V10 SP1 builds alias `three` -> `three@0.162.0` (the last release with full
-  // WebGL 1.0 support), allowing WebKitGTK 2.28-2.38 and legacy OpenGL drivers to render full 3D.
-  const rev = Number.parseInt(String(THREE.REVISION), 10);
-  const supportsWebGL1 = Number.isFinite(rev) && rev <= 162;
-
-  const attempts: WebGLRendererAttempt[] = [
-    {
-      api: 'webgl2',
-      contextName: 'webgl2',
-      antialias: true,
-      attrs: {
-        alpha: true,
-        antialias: true,
-        depth: true,
-        stencil: false,
-        premultipliedAlpha: true,
-        powerPreference: 'low-power',
-        failIfMajorPerformanceCaveat: false,
-      },
-    },
-    {
-      api: 'webgl2',
-      contextName: 'webgl2',
-      antialias: false,
-      attrs: {
-        alpha: true,
-        antialias: false,
-        depth: true,
-        stencil: false,
-        premultipliedAlpha: true,
-        failIfMajorPerformanceCaveat: false,
-      },
-    },
-    {
-      api: 'webgl2',
-      contextName: 'webgl2',
-      antialias: false,
-      attrs: { alpha: true, antialias: false },
-    },
-  ];
-
-  if (supportsWebGL1) {
-    for (const contextName of ['webgl', 'experimental-webgl'] as const) {
-      attempts.push(
-        {
-          api: 'webgl1',
-          contextName,
-          antialias: true,
-          attrs: {
-            alpha: true,
-            antialias: true,
-            depth: true,
-            stencil: false,
-            premultipliedAlpha: true,
-            failIfMajorPerformanceCaveat: false,
-          },
-        },
-        {
-          api: 'webgl1',
-          contextName,
-          antialias: false,
-          attrs: {
-            alpha: true,
-            antialias: false,
-            depth: true,
-            stencil: false,
-            premultipliedAlpha: true,
-            failIfMajorPerformanceCaveat: false,
-          },
-        },
-        {
-          api: 'webgl1',
-          contextName,
-          antialias: false,
-          attrs: { alpha: true, antialias: false },
-        },
-      );
-    }
-  }
-
-  const errors: string[] = [];
-  for (const attempt of attempts) {
-    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
-    try {
-      gl = canvas.getContext(attempt.contextName, attempt.attrs) as
-        | WebGLRenderingContext
-        | WebGL2RenderingContext
-        | null;
-    } catch (err) {
-      errors.push(`${attempt.contextName}(aa=${attempt.antialias}): ${String(err)}`);
-      continue;
-    }
-    if (!gl || gl.isContextLost()) {
-      errors.push(`${attempt.contextName}(aa=${attempt.antialias}): null`);
-      continue;
-    }
-
-    try {
-      const renderer = new THREE.WebGLRenderer({
-        canvas,
-        context: gl as WebGLRenderingContext,
-        antialias: attempt.antialias,
-        alpha: true,
-        depth: true,
-        stencil: false,
-        premultipliedAlpha: true,
-        powerPreference: 'low-power',
-      });
-      let glVer = 'unknown';
-      let glRen = 'unknown';
-      try {
-        glVer = String(gl.getParameter(gl.VERSION) || 'unknown');
-        glRen = String(gl.getParameter(gl.RENDERER) || 'unknown');
-      } catch {
-        // Ignore restricted GL parameter reads
-      }
-      console.info(
-        `[KuroCat-3D] initialized: api=${attempt.api} aa=${attempt.antialias} rev=${THREE.REVISION} version=${glVer} renderer=${glRen}`,
-      );
-      return renderer;
-    } catch (err) {
-      errors.push(`${attempt.contextName}(aa=${attempt.antialias}) renderer: ${String(err)}`);
-    }
-  }
-
-  throw new Error(`WebGL unavailable (${errors.slice(0, 6).join('; ')})`);
-}
-
 /**
  * Original KuroCat 3D Engine:
  * Sculpted directly from KuroCat's iconic continuous BODY_SLICES mochi-pear silhouette
@@ -1378,8 +1236,8 @@ export class KuroCatEngine3D {
   private hasGlobalScreenCursor = false;
   private eyeGazeMode: 'screen' | 'window' = 'screen';
   private cursorOverCat = false;
-  private lastCursorRelX = 0.49;
-  private lastCursorRelY = 0.37;
+  private lastCursorRelX = 0.5;
+  private lastCursorRelY = 0.5;
   private leftMouseDown = false;
   private rightMouseDown = false;
   private cursorNdc = new THREE.Vector2(0, 0);
@@ -1601,7 +1459,14 @@ export class KuroCatEngine3D {
         if (!this.disposed) this.resize();
       });
     }
-    this.renderer = createResilientWebGLRenderer(canvas);
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      stencil: false,
+      premultipliedAlpha: true,
+      powerPreference: 'low-power',
+    });
     this.renderer.setPixelRatio(Math.min(1.25, window.devicePixelRatio || 1));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2969,12 +2834,7 @@ export class KuroCatEngine3D {
   }
 
   public setEyeGazeMode(mode: 'screen' | 'window'): void {
-    const next = mode === 'window' ? 'window' : 'screen';
-    if (this.eyeGazeMode !== next) {
-      this.eyeGazeMode = next;
-      this.cursorActiveAt = this.elapsed;
-      this.wakeRendering();
-    }
+    this.eyeGazeMode = mode === 'window' ? 'window' : 'screen';
   }
 
   public isContextLost(): boolean {
@@ -3126,13 +2986,8 @@ export class KuroCatEngine3D {
     // Smart adaptive frame pacing:
     // - While active/busy: phase-locked pure VSync rAF (immediately respects 60/30 FPS cap across
     //   60/90/120/144/240 Hz live monitor switches with zero Windows unfocused setTimeout jitter!)
-    // - While a handover is preparing (`pending`): pace the stationary 3D cat at ~15 FPS so
-    //   slow/integrated GPUs (e.g. Loongson / WebKitGTK) devote main-thread & GPU bandwidth to
-    //   asset decoding + stage expansion; `onReady` immediately wakes full-speed playback.
     // - Idle awake: ~18 FPS (55ms); Deep sleep: ~12 FPS (85ms) via low-power timer
-    const handoverPending =
-      this.film !== null && !this.film.visible && this.film.player.state === 'pending';
-    if (busy && !handoverPending) {
+    if (busy) {
       if (gameEcoActive) {
         // Heavy GPU / CAD / game foreground: release VSync rAF between frames so Chromium's
         // compositor & Windows DWM/MPO/VRR stay idle instead of waking at 120-240 Hz over DirectX viewports.
@@ -3161,11 +3016,9 @@ export class KuroCatEngine3D {
     this.nextActiveFrameMs = 0;
     this.directRafMs = null;
     const workMs = performance.now() - workStart;
-    const targetMs = handoverPending
-      ? 66
-      : this.sleepAmt > 0.95
-        ? (gameEcoActive ? 110 : 85)
-        : (gameEcoActive ? 75 : 55);
+    const targetMs = this.sleepAmt > 0.95
+      ? (gameEcoActive ? 110 : 85)
+      : (gameEcoActive ? 75 : 55);
     const sleepMs = Math.max(4, Math.round(targetMs - workMs - this.refreshMs * 0.35));
 
     this.rafId = null;
@@ -3480,11 +3333,6 @@ export class KuroCatEngine3D {
         () => {
           if (!this.disposed) {
             this.onDeepSleep?.();
-          }
-        },
-        () => {
-          if (!this.disposed) {
-            this.wakeRendering();
           }
         },
       );
@@ -4409,12 +4257,11 @@ export class KuroCatEngine3D {
     const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
     this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
 
-    const tailScale = clamp(rect.width / 420, 0.32, 1.35);
     if (
-      this.hitTestTailCurveInClientSpace(this.tailCurve, clientX, clientY, rect, 36 * tailScale, 42 * tailScale) ||
+      this.hitTestTailCurveInClientSpace(this.tailCurve, clientX, clientY, rect, 36, 42) ||
       (this.tailLastPokeCurve &&
         this.elapsed - this.tailLastPokeAt < 3.0 &&
-        this.hitTestTailCurveInClientSpace(this.tailLastPokeCurve, clientX, clientY, rect, 42 * tailScale, 46 * tailScale)) ||
+        this.hitTestTailCurveInClientSpace(this.tailLastPokeCurve, clientX, clientY, rect, 42, 46)) ||
       (this.peekAmt < 0.50 && this.raycaster.intersectObjects(this.tailHitMeshes, false).length > 0)
     ) {
       return 'tail';
@@ -4752,8 +4599,6 @@ export class KuroCatEngine3D {
 
     const nx = (clientX - rect.left) / rect.width;
     const ny = (clientY - rect.top) / rect.height;
-    this.lastCursorRelX = nx;
-    this.lastCursorRelY = ny;
     this.cursorNdc.set(nx * 2 - 1, -(ny * 2 - 1));
     this.cursorActiveAt = this.elapsed;
     this.wakeRendering();
@@ -5384,9 +5229,6 @@ export class KuroCatEngine3D {
   private wakeRendering(): void {
     // Only interrupt idle/sleep timers so active 60 FPS / 30 FPS pacing is never defeated by high-Hz mouse storms!
     if (this.idleTimer === null || !this.isIdlePacing) return;
-    // While handover assets/stage are still preparing, ignore unrelated mouse wake storms so
-    // CPU/GPU stay focused on preparation; `onReady` wakes immediately once `player.isReady` is true.
-    if (this.film !== null && !this.film.visible && !this.film.player.isReady) return;
     window.clearTimeout(this.idleTimer);
     this.idleTimer = null;
     this.isIdlePacing = false;
@@ -6059,15 +5901,9 @@ export class KuroCatEngine3D {
       hp.mesh.rotation.z = scruff * scruffSwingClamped * 0.14;
     }
 
-    // 5) Head pose & silky eye tracking (eye-centered radial vector in 'window' mode so tiny
-    //    scaled cats point accurately toward faraway cursors without pinning to a 45° corner,
-    //    and per-monitor screen-center basis in 'screen' mode with smooth local eye-contact blend!)
-    const eyeDx = (this.lastCursorRelX - 0.49) * 2;
-    const eyeDy = (0.37 - this.lastCursorRelY) * 2;
-    const eyeDist = Math.hypot(eyeDx, eyeDy);
-    const radialScale = eyeDist > 1e-4 ? Math.tanh(eyeDist * 1.15) / eyeDist : 0;
-    const localGx = eyeDx * radialScale;
-    const localGy = eyeDy * radialScale;
+    // 5) Head pose & silky eye tracking (screen-center basis on desktop prevents corner eye-rolling!)
+    const localGx = Math.tanh(this.cursorNdc.x * 1.45);
+    const localGy = Math.tanh(this.cursorNdc.y * 1.35);
     let gx = localGx;
     let gy = localGy;
     if (this.eyeGazeMode === 'screen' && this.hasGlobalScreenCursor && !this.embedded) {
@@ -6077,7 +5913,7 @@ export class KuroCatEngine3D {
       const screenGx = Math.tanh(screenDx * 1.15);
       // Keep upward gaze gentle so working near the top of the screen never looks like rolling eyes back
       const screenGy = Math.tanh(screenDyUp * (screenDyUp > 0 ? 0.82 : 1.05));
-      const localDist = Math.hypot(this.lastCursorRelX - 0.49, this.lastCursorRelY - 0.37);
+      const localDist = Math.hypot(this.lastCursorRelX - 0.5, this.lastCursorRelY - 0.42);
       const localBlend = this.cursorOverCat ? 1 : 1 - smoothstep(0.38, 0.82, localDist);
       gx = mix(screenGx, localGx, localBlend);
       gy = mix(screenGy, localGy, localBlend);
