@@ -1,4 +1,5 @@
 import { catAudio } from './audio';
+import { resolveDisplayLabel } from './agentCompanionLabel';
 
 export type AgentStatusKind = 'working' | 'thinking' | 'waiting' | 'done' | 'error' | 'idle';
 export type AgentActionKind =
@@ -80,27 +81,6 @@ interface SessionBubble {
 interface SessionGuard {
   lastTs: number;
   doneAt: number;
-}
-
-/** Detect opaque hex/UUID/thread identifiers so bubbles display a clean client name instead of raw IDs. */
-function isOpaqueSessionId(raw: string): boolean {
-  const s = raw.trim();
-  if (!s) return true;
-  if (/^dsh:/i.test(s)) return true;
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return true;
-  if (/^[0-9a-f_-]{14,}$/i.test(s)) return true;
-  if (/^(sess|session|thread|conv|turn|task|t)[_-]?[0-9a-f]{4,}$/i.test(s)) return true;
-  return false;
-}
-
-function resolveDisplayLabel(session: string | undefined, source: string | undefined, key: string): string {
-  const cleanSession = session?.trim() || '';
-  const cleanSource = source?.trim() || '';
-  if (cleanSession && !isOpaqueSessionId(cleanSession)) {
-    return cleanSession;
-  }
-  if (cleanSource) return cleanSource;
-  return isOpaqueSessionId(key) ? 'AI' : key;
 }
 
 export interface AgentBubbleAnchorInput {

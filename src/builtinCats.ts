@@ -1,4 +1,4 @@
-import type { CatSkinConfig } from '../../src/catSkins';
+import type { CatSkinConfig } from './catSkins';
 
 export const BUILTIN_WEB_CATS: CatSkinConfig[] = [
   {
