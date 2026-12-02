@@ -969,7 +969,7 @@ pub fn refresh_tray_menu(app: &AppHandle) {
     let settings = state.settings.lock().unwrap().clone();
     let paused = state.paused_guard.load(std::sync::atomic::Ordering::SeqCst);
     let tip = if paused {
-        format!("KuroCat ({})", t(&settings.language, "tray.pause_guard"))
+        format!("Moyu Office ({})", t(&settings.language, "tray.pause_guard"))
     } else {
         default_tray_tooltip(&settings.language)
     };
@@ -1009,7 +1009,7 @@ pub fn set_pause_guard(app: &AppHandle, paused: bool) -> bool {
     };
     if let Some(tray) = app.tray_by_id("kuro-tray") {
         let tip = if paused {
-            format!("KuroCat ({})", t(&lang, "tray.pause_guard"))
+            format!("Moyu Office ({})", t(&lang, "tray.pause_guard"))
         } else {
             default_tray_tooltip(&lang)
         };

@@ -417,7 +417,7 @@ export function mountCommunity(container: HTMLElement): () => void {
 
   // ---------- Image attachment ----------
   const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp']);
-  const IMAGE_BUCKET = 'community-images';
+  const IMAGE_BUCKET = 'post-images';
   let attachedImage: { file: File; ext: string } | null = null;
   let attachThumbUrl: string | null = null;
 
@@ -706,7 +706,12 @@ export function mountCommunity(container: HTMLElement): () => void {
           image_url: rowStr(row, 'image_url'),
         },
         author: authorName
-          ? { id: authorId, full_name: authorName, avatar_url: null, role_primary: rowStr(row, 'author_role') }
+          ? {
+              id: authorId,
+              full_name: authorName,
+              avatar_url: rowStr(row, 'author_avatar_url', 'avatar_url'),
+              role_primary: rowStr(row, 'author_role'),
+            }
           : null,
         likeCount: rowNum(row, 'like_count') ?? 0,
         likedByMe: rowBool(row, 'liked_by_me') ?? false,
@@ -714,10 +719,19 @@ export function mountCommunity(container: HTMLElement): () => void {
       };
     });
 
-    const missing = [...new Set(views.filter((v) => !v.author && v.post.author_id).map((v) => v.post.author_id))];
+    // get_feed_posts / get_hot_posts don't return the author's avatar, so look up authors with no
+    // avatar (or no author info at all) in profiles by author_id.
+    const missing = [
+      ...new Set(views.filter((v) => !v.author?.avatar_url && v.post.author_id).map((v) => v.post.author_id)),
+    ];
     if (missing.length) {
       const authors = await fetchProfilesByIds(missing);
-      for (const v of views) if (!v.author) v.author = authors.get(v.post.author_id) ?? null;
+      for (const v of views) {
+        const profile = authors.get(v.post.author_id);
+        if (!profile) continue;
+        if (!v.author) v.author = profile;
+        else if (!v.author.avatar_url) v.author.avatar_url = profile.avatar_url;
+      }
     }
     return views;
   }

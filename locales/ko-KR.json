@@ -5,7 +5,7 @@
     "code": "ko-KR"
   },
   "menu": {
-    "header": "🐈‍⬛ KuroCat 검은 고양이",
+    "header": "🐈‍⬛ Moyu Office 검은 고양이",
     "close_title": "메뉴 닫기 (Esc)",
     "tab_appearance": "🐱 외형·반응",
     "tab_system": "⚙️ 키보드·OBS·설정",
@@ -152,7 +152,7 @@
     "live_chroma_green": "그린",
     "live_chroma_magenta": "핑크",
     "live_hide_pet": "방송 창 전용 (바탕화면 고양이 숨김)",
-    "live_guide_hint": "창 캡처 \"KuroCat Live\" → 크로마키",
+    "live_guide_hint": "창 캡처 \"Moyu Office Live\" → 크로마키",
     "toggle_mcp": "MCP 서버 켜기",
     "copy_mcp": "MCP 설정 복사",
     "mcp_hint": "AI 펫",
@@ -225,10 +225,10 @@
     "treat_hint_afterglow": "✨ 다 먹었어요! 대만족 💛"
   },
   "tray": {
-    "tooltip": "KuroCat",
-    "tooltip_admin": "KuroCat (관리자 · 게임 입력 준비됨)",
+    "tooltip": "Moyu Office",
+    "tooltip_admin": "Moyu Office (관리자 · 게임 입력 준비됨)",
     "open_menu": "설정 패널 열기",
-    "toggle_show": "KuroCat 표시 / 숨기기",
+    "toggle_show": "Moyu Office 표시 / 숨기기",
     "pause_guard": "입력 감지 일시정지 및 숨기기 (안티치트 보호)",
     "admin_ready": "✓ 관리자 권한으로 실행 중",
     "admin_restart": "관리자 권한으로 다시 시작 (게임 입력용)",
@@ -251,7 +251,7 @@
     "obs_toggle": "OBS 소스 켜기 (127.0.0.1:{port})",
     "obs_hide_pet": "OBS 전용 표시 (바탕화면 숨김)",
     "obs_open_browser": "브라우저에서 OBS 소스 미리보기",
-    "live_capture_toggle": "방송 도우미 캡처 창 열기 (KuroCat Live)",
+    "live_capture_toggle": "방송 도우미 캡처 창 열기 (Moyu Office Live)",
     "live_hide_pet": "방송 창 전용 (바탕화면 고양이 숨김)",
     "breed_menu": "캐릭터 스킨",
     "breed_custom_menu": "커스텀 스킨 ({count})",
@@ -293,7 +293,7 @@
     "check_update": "업데이트 확인 (v{ver})",
     "interact_menu": "동반 설정",
     "system_menu": "환경 설정",
-    "quit": "KuroCat 종료",
+    "quit": "Moyu Office 종료",
     "feed_treat": "🐟 츄르 간식 주기"
   }
 }

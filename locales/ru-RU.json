@@ -5,7 +5,7 @@
     "code": "ru-RU"
   },
   "menu": {
-    "header": "🐈‍⬛ KuroCat",
+    "header": "🐈‍⬛ Moyu Office",
     "close_title": "Закрыть меню (Esc)",
     "tab_appearance": "🐱 Питомец",
     "tab_system": "⚙️ Клавиши · OBS · Сис",
@@ -152,7 +152,7 @@
     "live_chroma_green": "Зелёный",
     "live_chroma_magenta": "Розовый",
     "live_hide_pet": "Только Live (скрыть кота)",
-    "live_guide_hint": "Захват окна \"KuroCat Live\" → Хромакей",
+    "live_guide_hint": "Захват окна \"Moyu Office Live\" → Хромакей",
     "toggle_mcp": "Включить MCP-сервер",
     "copy_mcp": "Копировать конфиг MCP",
     "mcp_hint": "ИИ-питомцы",
@@ -225,10 +225,10 @@
     "treat_hint_afterglow": "✨ Всё съедено! Полный восторг 💛"
   },
   "tray": {
-    "tooltip": "KuroCat",
-    "tooltip_admin": "KuroCat (Админ · Игровой режим готов)",
+    "tooltip": "Moyu Office",
+    "tooltip_admin": "Moyu Office (Админ · Игровой режим готов)",
     "open_menu": "Открыть панель настроек",
-    "toggle_show": "Показать / скрыть KuroCat",
+    "toggle_show": "Показать / скрыть Moyu Office",
     "pause_guard": "Пауза и скрытие (Для античита)",
     "admin_ready": "✓ Запущено от имени администратора",
     "admin_restart": "Перезапуск от имени админа (Игры)",
@@ -251,7 +251,7 @@
     "obs_toggle": "Включить источник OBS (127.0.0.1:{port})",
     "obs_hide_pet": "Только OBS (скрыть на рабочем столе)",
     "obs_open_browser": "Предпросмотр OBS в браузере",
-    "live_capture_toggle": "Открыть окно захвата (KuroCat Live)",
+    "live_capture_toggle": "Открыть окно захвата (Moyu Office Live)",
     "live_hide_pet": "Только окно Live (скрыть кота)",
     "breed_menu": "Внешность",
     "breed_custom_menu": "Свои скины ({count})",
@@ -293,7 +293,7 @@
     "check_update": "Проверить обновления (v{ver})",
     "interact_menu": "Компаньон",
     "system_menu": "Настройки",
-    "quit": "Выйти из KuroCat",
+    "quit": "Выйти из Moyu Office",
     "feed_treat": "🐟 Покормить лакомством"
   }
 }

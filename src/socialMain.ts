@@ -1,4 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
+import { supabase } from './supabase';
 import { mountChat } from './chatMain';
 import { mountCommunity } from './communityMain';
 import { mountMatch } from './matchMain';
@@ -147,6 +148,22 @@ function showTab(tab: SocialTab): void {
 // Rust's open_social_window tells an already-open window which tab to show.
 void listen<string>('social-switch-tab', (ev) => {
   if (isSocialTab(ev.payload)) showTab(ev.payload);
+});
+
+// After signing in (from the login screen the dock sent a signed-out user to), switch to the tab
+// they originally clicked on the dock, if one was remembered; otherwise stay where they are.
+const AFTER_LOGIN_TAB_KEY = 'moyu.afterLoginTab';
+supabase.auth.onAuthStateChange((event) => {
+  if (event !== 'SIGNED_IN') return;
+  let pending: string | null = null;
+  try {
+    pending = localStorage.getItem(AFTER_LOGIN_TAB_KEY);
+    localStorage.removeItem(AFTER_LOGIN_TAB_KEY);
+  } catch {
+    pending = null;
+  }
+  // Deferred: Supabase must not be called from inside its own auth callback.
+  if (isSocialTab(pending)) setTimeout(() => showTab(pending as SocialTab), 0);
 });
 
 // First tab comes from the URL the window was created with (social.html?tab=...).

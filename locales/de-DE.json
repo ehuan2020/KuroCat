@@ -5,7 +5,7 @@
     "code": "de-DE"
   },
   "menu": {
-    "header": "🐈‍⬛ KuroCat",
+    "header": "🐈‍⬛ Moyu Office",
     "close_title": "Menü schließen (Esc)",
     "tab_appearance": "🐱 Katze & Stil",
     "tab_system": "⚙️ Tasten · OBS · Sys",
@@ -152,7 +152,7 @@
     "live_chroma_green": "Grün",
     "live_chroma_magenta": "Pink",
     "live_hide_pet": "Nur Live (Desktop-Katze ausblenden)",
-    "live_guide_hint": "Fensteraufnahme \"KuroCat Live\" → Chroma Key",
+    "live_guide_hint": "Fensteraufnahme \"Moyu Office Live\" → Chroma Key",
     "toggle_mcp": "MCP-Server aktivieren",
     "copy_mcp": "MCP-Konfig kopieren",
     "mcp_hint": "KI-Haustiere",
@@ -225,10 +225,10 @@
     "treat_hint_afterglow": "✨ Alles aufgegessen! So glücklich 💛"
   },
   "tray": {
-    "tooltip": "KuroCat",
-    "tooltip_admin": "KuroCat (Admin · Spieleingabe bereit)",
+    "tooltip": "Moyu Office",
+    "tooltip_admin": "Moyu Office (Admin · Spieleingabe bereit)",
     "open_menu": "Einstellungsfenster öffnen",
-    "toggle_show": "KuroCat ein-/ausblenden",
+    "toggle_show": "Moyu Office ein-/ausblenden",
     "pause_guard": "Hooks pausieren & ausblenden (Anti-Cheat)",
     "admin_ready": "✓ Läuft als Administrator",
     "admin_restart": "Als Administrator neu starten (Spiele)",
@@ -251,7 +251,7 @@
     "obs_toggle": "OBS-Quelle aktivieren (127.0.0.1:{port})",
     "obs_hide_pet": "Nur OBS (Desktop-Katze ausblenden)",
     "obs_open_browser": "OBS-Quelle im Browser testen",
-    "live_capture_toggle": "Live-Aufnahmefenster öffnen (KuroCat Live)",
+    "live_capture_toggle": "Live-Aufnahmefenster öffnen (Moyu Office Live)",
     "live_hide_pet": "Nur Live-Fenster (Desktop-Katze ausblenden)",
     "breed_menu": "Aussehen",
     "breed_custom_menu": "Eigene Skins ({count})",
@@ -293,7 +293,7 @@
     "check_update": "Nach Updates suchen (v{ver})",
     "interact_menu": "Begleiter",
     "system_menu": "Einstellungen",
-    "quit": "KuroCat beenden",
+    "quit": "Moyu Office beenden",
     "feed_treat": "🐟 Katzen-Snack füttern"
   }
 }

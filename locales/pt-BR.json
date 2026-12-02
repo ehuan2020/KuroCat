@@ -5,7 +5,7 @@
     "code": "pt-BR"
   },
   "menu": {
-    "header": "🐈‍⬛ KuroCat",
+    "header": "🐈‍⬛ Moyu Office",
     "close_title": "Fechar menu (Esc)",
     "tab_appearance": "🐱 Mascote",
     "tab_system": "⚙️ Teclas · OBS · Sis",
@@ -152,7 +152,7 @@
     "live_chroma_green": "Verde",
     "live_chroma_magenta": "Rosa",
     "live_hide_pet": "Só Live (ocultar gato)",
-    "live_guide_hint": "Capturar janela \"KuroCat Live\" → Chroma Key",
+    "live_guide_hint": "Capturar janela \"Moyu Office Live\" → Chroma Key",
     "toggle_mcp": "Ativar servidor MCP",
     "copy_mcp": "Copiar config. MCP",
     "mcp_hint": "Pets IA",
@@ -225,10 +225,10 @@
     "treat_hint_afterglow": "✨ Acabou tudinho! Super feliz 💛"
   },
   "tray": {
-    "tooltip": "KuroCat",
-    "tooltip_admin": "KuroCat (Admin · Pronto para jogos)",
+    "tooltip": "Moyu Office",
+    "tooltip_admin": "Moyu Office (Admin · Pronto para jogos)",
     "open_menu": "Abrir painel de ajustes",
-    "toggle_show": "Mostrar / ocultar KuroCat",
+    "toggle_show": "Mostrar / ocultar Moyu Office",
     "pause_guard": "Pausar hooks e ocultar (Anti-Cheat)",
     "admin_ready": "✓ Executando como administrador",
     "admin_restart": "Reiniciar como administrador (Jogos)",
@@ -251,7 +251,7 @@
     "obs_toggle": "Ativar fonte OBS (127.0.0.1:{port})",
     "obs_hide_pet": "Só OBS (ocultar gato)",
     "obs_open_browser": "Visualizar fonte OBS no navegador",
-    "live_capture_toggle": "Abrir janela de captura (KuroCat Live)",
+    "live_capture_toggle": "Abrir janela de captura (Moyu Office Live)",
     "live_hide_pet": "Só janela Live (ocultar gato)",
     "breed_menu": "Visual",
     "breed_custom_menu": "Personalizados ({count})",
@@ -293,7 +293,7 @@
     "check_update": "Verificar atualizações (v{ver})",
     "interact_menu": "Companhia",
     "system_menu": "Preferências",
-    "quit": "Sair do KuroCat",
+    "quit": "Sair do Moyu Office",
     "feed_treat": "🐟 Dar petisco de gato"
   }
 }

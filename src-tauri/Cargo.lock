@@ -1789,28 +1789,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kuro-cat-pet"
-version = "5.1.8"
-dependencies = [
- "block2",
- "cc",
- "gtk",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "webkit2gtk",
- "webview2-com",
- "windows 0.58.0",
- "windows-core 0.62.2",
- "windows-sys 0.59.0",
-]
-
-[[package]]
 name = "libappindicator"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1977,6 +1955,28 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "moyu-office"
+version = "5.1.8"
+dependencies = [
+ "block2",
+ "cc",
+ "gtk",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.58.0",
+ "windows-core 0.62.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

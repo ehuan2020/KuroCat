@@ -5,7 +5,7 @@
     "code": "en-US"
   },
   "menu": {
-    "header": "🐈‍⬛ KuroCat",
+    "header": "🐈‍⬛ Moyu Office",
     "close_title": "Close menu (Esc)",
     "tab_appearance": "🐱 Pet & Looks",
     "tab_system": "⚙️ Keys · OBS · Sys",
@@ -152,7 +152,7 @@
     "live_chroma_green": "Green",
     "live_chroma_magenta": "Pink",
     "live_hide_pet": "Live Only (Hide Desktop Cat)",
-    "live_guide_hint": "Window Capture \"KuroCat Live\" → Chroma Key",
+    "live_guide_hint": "Window Capture \"Moyu Office Live\" → Chroma Key",
     "toggle_mcp": "Enable MCP Server",
     "copy_mcp": "Copy MCP Config",
     "mcp_hint": "AI Pets",
@@ -225,10 +225,10 @@
     "treat_hint_afterglow": "✨ All gone! So happy 💛"
   },
   "tray": {
-    "tooltip": "KuroCat",
-    "tooltip_admin": "KuroCat (Admin · Game Input Ready)",
+    "tooltip": "Moyu Office",
+    "tooltip_admin": "Moyu Office (Admin · Game Input Ready)",
     "open_menu": "Open Settings Panel",
-    "toggle_show": "Show / Hide KuroCat",
+    "toggle_show": "Show / Hide Moyu Office",
     "pause_guard": "Pause Hooks & Hide (Anti-Cheat Safe)",
     "admin_ready": "✓ Running as Administrator",
     "admin_restart": "Restart as Administrator (For Games)",
@@ -251,7 +251,7 @@
     "obs_toggle": "Enable OBS Source (127.0.0.1:{port})",
     "obs_hide_pet": "OBS Only (Hide Desktop Pet)",
     "obs_open_browser": "Preview OBS Source in Browser",
-    "live_capture_toggle": "Open Live Capture Window (KuroCat Live)",
+    "live_capture_toggle": "Open Live Capture Window (Moyu Office Live)",
     "live_hide_pet": "Live Window Only (Hide Desktop Cat)",
     "breed_menu": "Pet Skin",
     "breed_custom_menu": "Custom Skins ({count})",
@@ -293,7 +293,7 @@
     "check_update": "Check for Updates (v{ver})",
     "interact_menu": "Companion",
     "system_menu": "Preferences",
-    "quit": "Quit KuroCat",
+    "quit": "Quit Moyu Office",
     "feed_treat": "🐟 Feed Cat Treat"
   }
 }

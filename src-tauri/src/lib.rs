@@ -990,7 +990,7 @@ pub fn sync_live_capture_window(app: &AppHandle, enabled: bool, layout: &str) {
             "live",
             tauri::WebviewUrl::App("obs.html?live=1".into()),
         )
-        .title("KuroCat Live")
+        .title("Moyu Office Live")
         .inner_size(lw, lh)
         .min_inner_size(240.0, 170.0)
         .decorations(false)
@@ -1580,12 +1580,12 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
     let upgrade = companion_hooks::upgrade_instructions(chinese);
     if chinese {
         format!(
-            "请帮我把桌面宠物 KuroCat 的**任务状态联动**接入你当前运行的客户端（请自动判断你是 DeepSeek Harness (`dsh`) / OpenCode / Cursor / Windsurf / Claude Code / Codex / Antigravity / Gemini CLI / VS Code Copilot / WorkBuddy / 千问 / 豆包工作版 / Trae 等，目标是干活时桌宠自动敲键盘，思考/待确认/出错/任务完成时实时气泡提醒）：\n\
+            "请帮我把桌面宠物 Moyu Office 的**任务状态联动**接入你当前运行的客户端（请自动判断你是 DeepSeek Harness (`dsh`) / OpenCode / Cursor / Windsurf / Claude Code / Codex / Antigravity / Gemini CLI / VS Code Copilot / WorkBuddy / 千问 / 豆包工作版 / Trae 等，目标是干活时桌宠自动敲键盘，思考/待确认/出错/任务完成时实时气泡提醒）：\n\
             1. **情况 A — 无本地 hooks 配置文件的客户端（如豆包工作版、未开放 hooks 的桌面 Agent）**：\n\
                - **不要修改别的客户端配置，也不要在项目/桌面目录创建临时 `.ps1` 或 `.json` 脚本文件**；\n\
                - 请直接把下方 `doubao_work_setup.memory_rule` **保存为你的跨会话长期偏好/记忆**，统一通过 UTF-8 JSON 调用本地 `POST http://127.0.0.1:{}/hook` 同步 `working / waiting / error / done`。\n\
             2. **情况 B — 支持原生插件或本地 hooks 的客户端**：只合并当前客户端的配置，保留用户自定义项。{upgrade}\n\
-               - **DeepSeek Harness (`dsh`)**：**不要只配 MCP 让模型手动汇报！**KuroCat 已自动生成零依赖原生 Cordis 插件 `dsh-kurocat`：若你是 DSH 官方桌面端，请提醒我直接在左侧「插件 → 添加插件」粘贴 `deepseek_harness_plugin.desktop_ui_tgz_path`（或执行 `install_desktop_command`）；若你是 WebUI/CLI，请执行 `install_web_command` / `install_cli_command` 并提醒重启 `dsh`（同时保留 `mcpServers.kurocat`），零 Token 实时同步思考、每步工具、Todo 进度、审批与完成！\n\
+               - **DeepSeek Harness (`dsh`)**：**不要只配 MCP 让模型手动汇报！**Moyu Office 已自动生成零依赖原生 Cordis 插件 `dsh-kurocat`：若你是 DSH 官方桌面端，请提醒我直接在左侧「插件 → 添加插件」粘贴 `deepseek_harness_plugin.desktop_ui_tgz_path`（或执行 `install_desktop_command`）；若你是 WebUI/CLI，请执行 `install_web_command` / `install_cli_command` 并提醒重启 `dsh`（同时保留 `mcpServers.kurocat`），零 Token 实时同步思考、每步工具、Todo 进度、审批与完成！\n\
                - **OpenCode**：**不要只配 MCP！**请把 `opencode_plugin.source_file` 复制到 `~/.config/opencode/plugins/kurocat.js` 并提醒重启 OpenCode（零 Token 实时监听工具、会话与权限）\n\
                - **Cursor**：在 `~/.cursor/hooks.json` 合并写入 `cursor_hooks_json` 的 `version` 与 `hooks`（扁平结构，不要套用 Claude Code 嵌套结构），并保留 `mcpServers.kurocat`\n\
                - **Windsurf**：在 `~/.codeium/windsurf/hooks.json` 合并写入 `windsurf_hooks_json.hooks`（snake_case 原生事件名）\n\
@@ -1602,12 +1602,12 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
         )
     } else {
         format!(
-            "Please configure **live task-status sync** for the KuroCat desktop pet on your current client (auto-detect whether you are DeepSeek Harness (`dsh`), OpenCode, Cursor, Windsurf, Claude Code, OpenAI Codex CLI, Antigravity, Gemini CLI, GitHub Copilot / VS Code, WorkBuddy/CodeBuddy, Qwen Code, Doubao Work, etc., so the pet auto-types while working and alerts on thinking/waiting/error/done):\n\
+            "Please configure **live task-status sync** for the Moyu Office desktop pet on your current client (auto-detect whether you are DeepSeek Harness (`dsh`), OpenCode, Cursor, Windsurf, Claude Code, OpenAI Codex CLI, Antigravity, Gemini CLI, GitHub Copilot / VS Code, WorkBuddy/CodeBuddy, Qwen Code, Doubao Work, etc., so the pet auto-types while working and alerts on thinking/waiting/error/done):\n\
             1. **Case A — Clients without local hooks config files (e.g. Doubao Work)**:\n\
                - **Do NOT touch other clients' config files and do NOT create temporary `.ps1`/`.json` scripts in my workspace**;\n\
                - Save `doubao_work_setup.memory_rule` into your **long-term memory / preferences** so future chats automatically POST UTF-8 JSON to `http://127.0.0.1:{}/hook` (`working` / `waiting` / `error` / `done`).\n\
             2. **Case B — Clients with native plugins or local hooks config**: merge only the current client's configuration and preserve user-defined entries. {upgrade}\n\
-               - **DeepSeek Harness (`dsh`)**: **Do NOT rely on manual MCP status calls.** KuroCat auto-generated the zero-dependency native Cordis plugin `dsh-kurocat`: for DSH Desktop App, paste `deepseek_harness_plugin.desktop_ui_tgz_path` into **Plugins -> Add Plugin** (or run `install_desktop_command`); for WebUI/CLI, run `install_web_command` / `install_cli_command` and restart `dsh` once for full zero-token real-time session/event sync!\n\
+               - **DeepSeek Harness (`dsh`)**: **Do NOT rely on manual MCP status calls.** Moyu Office auto-generated the zero-dependency native Cordis plugin `dsh-kurocat`: for DSH Desktop App, paste `deepseek_harness_plugin.desktop_ui_tgz_path` into **Plugins -> Add Plugin** (or run `install_desktop_command`); for WebUI/CLI, run `install_web_command` / `install_cli_command` and restart `dsh` once for full zero-token real-time session/event sync!\n\
                - **OpenCode**: **Do NOT rely on manual MCP calls.** Copy `opencode_plugin.source_file` to `~/.config/opencode/plugins/kurocat.js` and restart OpenCode for zero-token real-time tool/session/permission sync.\n\
                - **Cursor**: merge `cursor_hooks_json` (`version: 1` + flat `hooks`) into `~/.cursor/hooks.json` (do NOT use nested Claude Code syntax)\n\
                - **Windsurf**: merge `windsurf_hooks_json.hooks` (native snake_case events) into `~/.codeium/windsurf/hooks.json`\n\
@@ -1618,7 +1618,7 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
                - **GitHub Copilot / VS Code Agent**: write `copilot_hooks_json` (`version: 1` + flat `hooks`) to `~/.copilot/hooks/kurocat.json` (or `.github/hooks/kurocat.json`)\n\
                - **WorkBuddy / CodeBuddy**: `~/.codebuddy/settings.json` (`workbuddy_hooks.hooks` + `mcpServers.kurocat`)\n\
                - **Qwen Code**: `~/.qwen/settings.json` (`qwen_code_hooks.hooks` + `mcpServers.kurocat`)\n\
-            3. **Live verification**: POST UTF-8 JSON `{{\"status\":\"done\",\"source\":\"<your-name>\",\"text\":\"KuroCat AI Companion connected!\"}}` to `http://127.0.0.1:{}/hook`, then reply briefly with the result without suggesting extra features.\n\n\
+            3. **Live verification**: POST UTF-8 JSON `{{\"status\":\"done\",\"source\":\"<your-name>\",\"text\":\"Moyu Office AI Companion connected!\"}}` to `http://127.0.0.1:{}/hook`, then reply briefly with the result without suggesting extra features.\n\n\
             ```json\n{}\n```",
             port, port, config_json
         )
@@ -2489,6 +2489,11 @@ async fn open_social_window(app: AppHandle, tab: String) -> Result<(), String> {
         return Err(format!("unknown social tab: {tab}"));
     }
 
+    // One open at a time: async commands run in parallel, so quick repeated clicks could each
+    // see "no social window yet" and each build one. (No `.await` below, so a plain mutex is fine.)
+    static OPEN_SOCIAL_LOCK: Mutex<()> = Mutex::new(());
+    let _open_guard = OPEN_SOCIAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
     let (win, created) = match app.get_webview_window("social") {
         Some(existing) => (existing, false),
         None => {
@@ -2736,7 +2741,7 @@ async fn open_context_menu_with_anchor(
                 "menu",
                 tauri::WebviewUrl::App("menu.html".into()),
             )
-            .title("KuroCat Menu")
+            .title("Moyu Office Menu")
             .inner_size(lw, lh)
             .decorations(false)
             .resizable(false)
@@ -6526,94 +6531,94 @@ fn win_admin_restart_alert_text(lang: &str, kind: &str, detail: Option<&str>) ->
         .unwrap_or_default();
     match (lang, kind) {
         ("zh-TW", "handoff_timeout") => (
-            "KuroCat 無法切換為管理員模式".to_string(),
+            "Moyu Office 無法切換為管理員模式".to_string(),
             format!(
-                "新的管理員實例未能順利啟動，已保留目前執行中的 KuroCat。\n如需管理員權限，請先完全退出 KuroCat，再右鍵以管理員身分執行。{}",
+                "新的管理員實例未能順利啟動，已保留目前執行中的 Moyu Office。\n如需管理員權限，請先完全退出 Moyu Office，再右鍵以管理員身分執行。{}",
                 suffix
             ),
         ),
         ("zh-TW", "lock_busy") => (
-            "KuroCat 重新啟動交接逾時".to_string(),
+            "Moyu Office 重新啟動交接逾時".to_string(),
             format!(
-                "舊的 KuroCat 實例仍佔用單實例鎖，新的實例無法接管並已取消啟動。\n請先完全退出原本的 KuroCat 後再試一次。{}",
+                "舊的 Moyu Office 實例仍佔用單實例鎖，新的實例無法接管並已取消啟動。\n請先完全退出原本的 Moyu Office 後再試一次。{}",
                 suffix
             ),
         ),
         ("zh-TW", "startup_error") => (
-            "KuroCat 啟動失敗".to_string(),
-            format!("KuroCat 初始化視窗或 WebView2 時發生錯誤。{}", suffix),
+            "Moyu Office 啟動失敗".to_string(),
+            format!("Moyu Office 初始化視窗或 WebView2 時發生錯誤。{}", suffix),
         ),
         ("ja-JP", "handoff_timeout") => (
-            "KuroCat 管理者モードへの切り替えに失敗".to_string(),
+            "Moyu Office 管理者モードへの切り替えに失敗".to_string(),
             format!(
-                "管理者権限の新しいインスタンスが起動しなかったため、現在の KuroCat を維持しました。\n完全に終了してから右クリックで「管理者として実行」をお試しください。{}",
+                "管理者権限の新しいインスタンスが起動しなかったため、現在の Moyu Office を維持しました。\n完全に終了してから右クリックで「管理者として実行」をお試しください。{}",
                 suffix
             ),
         ),
         ("ja-JP", "lock_busy") => (
-            "KuroCat 再起動の引き継ぎがタイムアウト".to_string(),
+            "Moyu Office 再起動の引き継ぎがタイムアウト".to_string(),
             format!(
-                "以前の KuroCat がまだ終了していないため、新しいインスタンスを起動できませんでした。\n一度終了してから再度起動してください。{}",
+                "以前の Moyu Office がまだ終了していないため、新しいインスタンスを起動できませんでした。\n一度終了してから再度起動してください。{}",
                 suffix
             ),
         ),
         ("ja-JP", "startup_error") => (
-            "KuroCat の起動に失敗".to_string(),
+            "Moyu Office の起動に失敗".to_string(),
             format!("ウィンドウまたは WebView2 の初期化中にエラーが発生しました。{}", suffix),
         ),
         ("ko-KR", "handoff_timeout") => (
-            "KuroCat 관리자 모드 전환 실패".to_string(),
+            "Moyu Office 관리자 모드 전환 실패".to_string(),
             format!(
-                "새 관리자 인스턴스가 정상적으로 시작되지 않아 현재 KuroCat을 계속 유지했습니다.\n완전히 종료한 뒤 마우스 오른쪽 버튼으로 '관리자 권한으로 실행'을 시도해 주세요.{}",
+                "새 관리자 인스턴스가 정상적으로 시작되지 않아 현재 Moyu Office을 계속 유지했습니다.\n완전히 종료한 뒤 마우스 오른쪽 버튼으로 '관리자 권한으로 실행'을 시도해 주세요.{}",
                 suffix
             ),
         ),
         ("ko-KR", "lock_busy") => (
-            "KuroCat 재시작 인수 시간 초과".to_string(),
+            "Moyu Office 재시작 인수 시간 초과".to_string(),
             format!(
-                "이전 KuroCat 인스턴스가 아직 종료되지 않아 새 인스턴스를 시작하지 못했습니다.\n기존 KuroCat을 완전히 종료한 뒤 다시 실행해 주세요.{}",
+                "이전 Moyu Office 인스턴스가 아직 종료되지 않아 새 인스턴스를 시작하지 못했습니다.\n기존 Moyu Office을 완전히 종료한 뒤 다시 실행해 주세요.{}",
                 suffix
             ),
         ),
         ("ko-KR", "startup_error") => (
-            "KuroCat 시작 실패".to_string(),
+            "Moyu Office 시작 실패".to_string(),
             format!("창 또는 WebView2 초기화 중 오류가 발생했습니다.{}", suffix),
         ),
         ("en-US", "handoff_timeout") => (
-            "KuroCat Admin Restart Failed".to_string(),
+            "Moyu Office Admin Restart Failed".to_string(),
             format!(
-                "The elevated KuroCat instance did not finish starting, so the current instance was kept running.\nTo run as administrator, fully quit KuroCat first and then choose \"Run as administrator\".{}",
+                "The elevated Moyu Office instance did not finish starting, so the current instance was kept running.\nTo run as administrator, fully quit Moyu Office first and then choose \"Run as administrator\".{}",
                 suffix
             ),
         ),
         ("en-US", "lock_busy") => (
-            "KuroCat Restart Handoff Timed Out".to_string(),
+            "Moyu Office Restart Handoff Timed Out".to_string(),
             format!(
-                "The previous KuroCat instance is still holding the single-instance lock, so the new instance could not take over.\nPlease fully quit KuroCat and launch it again.{}",
+                "The previous Moyu Office instance is still holding the single-instance lock, so the new instance could not take over.\nPlease fully quit Moyu Office and launch it again.{}",
                 suffix
             ),
         ),
         ("en-US", "startup_error") => (
-            "KuroCat Failed to Start".to_string(),
-            format!("KuroCat failed to initialize its window or WebView2 runtime.{}", suffix),
+            "Moyu Office Failed to Start".to_string(),
+            format!("Moyu Office failed to initialize its window or WebView2 runtime.{}", suffix),
         ),
         (_, "handoff_timeout") => (
-            "KuroCat 管理员重启未完成".to_string(),
+            "Moyu Office 管理员重启未完成".to_string(),
             format!(
-                "新的管理员实例未能顺利启动，已为你保留当前运行中的 KuroCat。\n如需管理员权限，请先完全退出 KuroCat，再右键选择「以管理员身份运行」。{}",
+                "新的管理员实例未能顺利启动，已为你保留当前运行中的 Moyu Office。\n如需管理员权限，请先完全退出 Moyu Office，再右键选择「以管理员身份运行」。{}",
                 suffix
             ),
         ),
         (_, "lock_busy") => (
-            "KuroCat 重启交接超时".to_string(),
+            "Moyu Office 重启交接超时".to_string(),
             format!(
-                "旧的 KuroCat 实例尚未完全退出并释放单实例锁，新实例未能接管。\n请先完全退出旧实例后重新启动。{}",
+                "旧的 Moyu Office 实例尚未完全退出并释放单实例锁，新实例未能接管。\n请先完全退出旧实例后重新启动。{}",
                 suffix
             ),
         ),
         _ => (
-            "KuroCat 启动失败".to_string(),
-            format!("KuroCat 初始化窗口或 WebView2 时发生错误。{}", suffix),
+            "Moyu Office 启动失败".to_string(),
+            format!("Moyu Office 初始化窗口或 WebView2 时发生错误。{}", suffix),
         ),
     }
 }
@@ -7074,6 +7079,14 @@ fn start_hit_test_loop(
         let mut win_lbtn_was_down = false;
         #[cfg(windows)]
         let mut win_press_start: Option<(i32, i32, Instant)> = None;
+        // The dock sits partly inside the cat window's transparent bottom area; its screen rect
+        // (refreshed a few times a second) keeps the cat window click-through over it.
+        #[cfg(target_os = "macos")]
+        let mut dock_rect: Option<(i32, i32, i32, i32)> = None;
+        #[cfg(windows)]
+        let mut dock_hwnd: isize = 0;
+        #[cfg(not(target_os = "linux"))]
+        let mut dock_rect_checked = Instant::now() - Duration::from_secs(1);
         #[cfg(windows)]
         let mut win_cached_hwnd: isize = 0;
         #[cfg(windows)]
@@ -7786,7 +7799,56 @@ fn start_hit_test_loop(
                 .lock()
                 .map(|g| g.clone())
                 .unwrap_or_else(|_| "none".to_string());
-            let (over_interactive, raw_over_cat) = if cur_peek == "left" || cur_peek == "right" {
+            // Over the dock: never capture the click (both windows are always-on-top, so the cat
+            // window can be above the dock; its desk hitbox would otherwise swallow dock clicks).
+            // Windows: straight user32 calls on a cached HWND (no Tauri main-thread round trips,
+            // which this loop avoids; see #152).
+            #[cfg(windows)]
+            let over_dock = {
+                use windows_sys::Win32::Foundation::{HWND, RECT};
+                use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow, IsWindowVisible};
+                let mut hwnd = dock_hwnd as HWND;
+                if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 {
+                    hwnd = std::ptr::null_mut();
+                    dock_hwnd = 0;
+                    // Look the dock up again at most a few times a second (it may not exist yet).
+                    if dock_rect_checked.elapsed() >= Duration::from_millis(500) {
+                        dock_rect_checked = Instant::now();
+                        if let Some(raw) = app.get_webview_window("dock").and_then(|d| d.hwnd().ok()) {
+                            dock_hwnd = raw.0 as isize;
+                            hwnd = raw.0 as HWND;
+                        }
+                    }
+                }
+                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                !hwnd.is_null()
+                    && unsafe { IsWindowVisible(hwnd) } != 0
+                    && unsafe { GetWindowRect(hwnd, &mut rc) } != 0
+                    && cx >= rc.left
+                    && cx < rc.right
+                    && cy >= rc.top
+                    && cy < rc.bottom
+            };
+            #[cfg(target_os = "macos")]
+            let over_dock = {
+                if dock_rect_checked.elapsed() >= Duration::from_millis(250) {
+                    dock_rect_checked = Instant::now();
+                    dock_rect = app.get_webview_window("dock").and_then(|d| {
+                        if !d.is_visible().unwrap_or(false) {
+                            return None;
+                        }
+                        let p = d.outer_position().ok()?;
+                        let sz = d.outer_size().ok()?;
+                        Some((p.x, p.y, sz.width as i32, sz.height as i32))
+                    });
+                }
+                dock_rect.is_some_and(|(x, y, dw, dh)| cx >= x && cx < x + dw && cy >= y && cy < y + dh)
+            };
+            #[cfg(target_os = "linux")]
+            let over_dock = false;
+            let (over_interactive, raw_over_cat) = if over_dock {
+                (false, false)
+            } else if cur_peek == "left" || cur_peek == "right" {
                 if inside {
                     is_over_interactive_silhouette(rx, ry, layout_str, &cur_peek)
                 } else {

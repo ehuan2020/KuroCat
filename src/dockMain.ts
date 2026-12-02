@@ -3,6 +3,37 @@ import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
+/** localStorage key (shared by the app's windows) for the tab to show after signing in. */
+const AFTER_LOGIN_TAB_KEY = 'moyu.afterLoginTab';
+
+/**
+ * Whether a Supabase session is saved. Reads the session the Supabase client stores in the app's
+ * shared localStorage (default key `sb-<project-ref>-auth-token`) instead of loading the whole
+ * client into this small window. If it can't tell, it assumes signed in (old behaviour).
+ */
+function hasSupabaseSession(): boolean {
+  try {
+    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    if (!url) return true;
+    const ref = new URL(url).hostname.split('.')[0];
+    const raw = localStorage.getItem(`sb-${ref}-auth-token`);
+    if (!raw) return false;
+    const saved = JSON.parse(raw) as { refresh_token?: string; access_token?: string } | null;
+    return !!(saved && (saved.refresh_token || saved.access_token));
+  } catch {
+    return true;
+  }
+}
+
+function rememberTabAfterLogin(tab: string | null): void {
+  try {
+    if (tab) localStorage.setItem(AFTER_LOGIN_TAB_KEY, tab);
+    else localStorage.removeItem(AFTER_LOGIN_TAB_KEY);
+  } catch {
+    // storage unavailable: after login the window just stays on Chat
+  }
+}
+
 interface DockItem {
   /** Inner SVG shapes (24×24 viewBox), filled with the lime icon color. */
   svg: string;
@@ -90,6 +121,8 @@ style.textContent = `
 document.head.appendChild(style);
 
 const root = document.getElementById('dock-root') as HTMLDivElement;
+/** True while an open_social_window call is running. */
+let openInFlight = false;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 for (const item of ITEMS) {
@@ -108,9 +141,29 @@ for (const item of ITEMS) {
 
   const tab = item.tab;
   btn.addEventListener('click', () => {
-    void invoke('open_social_window', { tab }).catch((err) => {
-      console.error(`[dock] open_social_window(${tab}) failed:`, err);
-    });
+    // Ignore repeat clicks until the previous open has finished.
+    if (openInFlight) return;
+    // Signed out: open the Chat tab (it shows the login screen) and remember the tab that was
+    // asked for, so the social window switches to it once the user signs in.
+    let openTab = tab;
+    if (!hasSupabaseSession()) {
+      openTab = 'chat';
+      rememberTabAfterLogin(tab === 'chat' ? null : tab);
+    } else {
+      rememberTabAfterLogin(null);
+    }
+    openInFlight = true;
+    // Safety net: never leave the dock dead if a call hangs.
+    setTimeout(() => {
+      openInFlight = false;
+    }, 1500);
+    void invoke('open_social_window', { tab: openTab })
+      .catch((err) => {
+        console.error(`[dock] open_social_window(${openTab}) failed:`, err);
+      })
+      .finally(() => {
+        openInFlight = false;
+      });
   });
   root.appendChild(btn);
 }

@@ -1,7 +1,7 @@
 [package]
-name = "kuro-cat-pet"
+name = "moyu-office"
 version = "5.1.8"
-description = "Cross-platform desktop cat typing & mouse companion for Windows and macOS"
+description = "Moyu Office - cross-platform desktop typing & mouse companion for Windows and macOS"
 authors = ["Kevin Hao"]
 edition = "2021"
 

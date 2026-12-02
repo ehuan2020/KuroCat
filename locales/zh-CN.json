@@ -5,7 +5,7 @@
     "code": "zh-CN"
   },
   "menu": {
-    "header": "🐈‍⬛ KuroCat 小黑猫",
+    "header": "🐈‍⬛ Moyu Office 小黑猫",
     "close_title": "关闭菜单 (Esc)",
     "tab_appearance": "🐱 外观与互动",
     "tab_system": "⚙️ 键盘·OBS·系统",
@@ -152,7 +152,7 @@
     "live_chroma_green": "绿幕",
     "live_chroma_magenta": "品红",
     "live_hide_pet": "仅直播显示（隐藏桌面猫）",
-    "live_guide_hint": "窗口捕获选 KuroCat Live → 开绿幕抠图",
+    "live_guide_hint": "窗口捕获选 Moyu Office Live → 开绿幕抠图",
     "toggle_mcp": "开启 MCP 扩展",
     "copy_mcp": "复制 MCP 配置",
     "mcp_hint": "AI 捏猫",
@@ -225,8 +225,8 @@
     "treat_hint_afterglow": "✨ 吃光光！超满足 💛"
   },
   "tray": {
-    "tooltip": "KuroCat",
-    "tooltip_admin": "KuroCat（管理员 · 游戏模式就绪）",
+    "tooltip": "Moyu Office",
+    "tooltip_admin": "Moyu Office（管理员 · 游戏模式就绪）",
     "open_menu": "打开控制面板",
     "toggle_show": "显示 / 隐藏小黑猫",
     "pause_guard": "暂停监听并隐藏（游戏反作弊护航）",
@@ -251,7 +251,7 @@
     "obs_toggle": "开启 OBS 透明直播源 (127.0.0.1:{port})",
     "obs_hide_pet": "仅 OBS 显示（隐藏桌面猫）",
     "obs_open_browser": "在浏览器中预览 OBS 透明源",
-    "live_capture_toggle": "打开直播伴侣捕获窗 (KuroCat Live)",
+    "live_capture_toggle": "打开直播伴侣捕获窗 (Moyu Office Live)",
     "live_hide_pet": "仅直播窗显示（隐藏桌面猫）",
     "breed_menu": "角色外观",
     "breed_custom_menu": "自定义外观 ({count})",
@@ -293,7 +293,7 @@
     "check_update": "检查更新 (v{ver})",
     "interact_menu": "陪伴与互动",
     "system_menu": "偏好与系统",
-    "quit": "退出 KuroCat",
+    "quit": "退出 Moyu Office",
     "feed_treat": "🐟 喂一根猫条"
   }
 }
