@@ -139,7 +139,14 @@ let pendingRect: MainWindowRect | null = null;
 let positioning = false;
 
 /** Moves the dock under the cat. Rapid move events are coalesced (only the latest rect is applied). */
+/** Gap between the character and the dock (physical px). */
+const DOCK_GAP_PX = 4;
+/** Transparent space under the drawn character in the main window (physical px, from main.ts). */
+let contentBottomMarginPx = 0;
+let lastRect: MainWindowRect | null = null;
+
 async function placeUnderCat(rect: MainWindowRect): Promise<void> {
+  lastRect = rect;
   pendingRect = rect;
   if (positioning) return;
   positioning = true;
@@ -154,7 +161,9 @@ async function placeUnderCat(rect: MainWindowRect): Promise<void> {
       // (x + w/2 - half the dock window's width, y + cat height). The 240px pill is centered in a
       // 256px window, so centering the window centers the pill.
       let x = Math.round(r.x + r.width / 2 - dockSize.width / 2);
-      let y = Math.round(r.y + r.height);
+      // Directly under the drawn character (the window has transparent space below it) + a 4px gap.
+      const margin = Math.max(0, Math.min(contentBottomMarginPx, r.height - 1));
+      let y = Math.round(r.y + r.height - margin + DOCK_GAP_PX);
       // Keep it on the cat's screen when the cat sits at the very bottom or side.
       const wa = r.work_area;
       if (wa) {
@@ -171,6 +180,12 @@ async function placeUnderCat(rect: MainWindowRect): Promise<void> {
 }
 
 void listen<MainWindowRect>('main-window-moved', (ev) => void placeUnderCat(ev.payload));
+void listen<number>('main-content-bottom-margin', (ev) => {
+  const next = Number(ev.payload) || 0;
+  if (next === contentBottomMarginPx) return;
+  contentBottomMarginPx = next;
+  if (lastRect) void placeUnderCat(lastRect);
+});
 void listen('main-window-hidden', () => void dockWindow.hide());
 void listen('main-window-shown', () => void dockWindow.show());
 

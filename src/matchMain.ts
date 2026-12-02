@@ -106,13 +106,21 @@ export function mountMatch(container: HTMLElement): () => void {
       background: var(--surface); color: var(--text);
     }
     .filter-btn:hover { border-color: #555; }
+    .quick-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 12px 8px; }
+    .quick-chip {
+      padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--radius);
+      background: transparent; color: var(--text-dim); font-size: 11px; font-weight: 700;
+    }
+    .quick-chip:hover { border-color: #555; color: var(--text); }
+    .quick-chip.active { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+    .filter-note { margin: 0 0 8px; color: var(--text-dim); font-size: 12px; text-align: center; }
 
     /* Swipe: card */
     .card-area { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px; display: flex; }
     .card {
       margin: auto 0; width: 100%;
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
-      padding: 16px; border: 1px solid var(--border); border-radius: var(--radius);
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      padding: 12px; border: 1px solid var(--border); border-radius: var(--radius);
       background: var(--surface); text-align: center;
     }
     .avatar {
@@ -257,13 +265,24 @@ export function mountMatch(container: HTMLElement): () => void {
   const filterBar = el('div', 'filter-bar');
   const filterInput = el('input', 'filter-input');
   filterInput.type = 'text';
-  filterInput.placeholder = 'search by skill, role, type...';
+  filterInput.placeholder = 'Filter by role or skill...';
   filterInput.autocomplete = 'off';
-  const addFilterBtn = el('button', 'filter-btn', '+');
-  addFilterBtn.type = 'button';
-  const moreFilterBtn = el('button', 'filter-btn', '▼');
-  moreFilterBtn.type = 'button';
-  filterBar.append(filterInput, addFilterBtn, moreFilterBtn);
+  filterInput.maxLength = 48;
+  const clearFilterBtn = el('button', 'filter-btn hidden', '✕');
+  clearFilterBtn.type = 'button';
+  clearFilterBtn.title = 'Clear filter';
+  filterBar.append(filterInput, clearFilterBtn);
+
+  // Quick-filter chips for common roles / engines
+  const QUICK_FILTERS = ['Artist', 'Programmer', 'Designer', 'Animator', 'Producer', 'Unity', 'Unreal'];
+  const quickChips = el('div', 'quick-chips');
+  const quickChipBtns = new Map<string, HTMLButtonElement>();
+  for (const label of QUICK_FILTERS) {
+    const chip = el('button', 'quick-chip', label);
+    chip.type = 'button';
+    quickChipBtns.set(label.toLowerCase(), chip);
+    quickChips.appendChild(chip);
+  }
 
   const cardArea = el('div', 'card-area');
   const swipeError = el('div', 'error-line');
@@ -275,7 +294,7 @@ export function mountMatch(container: HTMLElement): () => void {
   likeBtn.type = 'button';
   likeBtn.title = 'Like';
   actions.append(passBtn, likeBtn);
-  swipeView.append(filterBar, cardArea, swipeError, actions);
+  swipeView.append(filterBar, quickChips, cardArea, swipeError, actions);
 
   // ---------- Likes-you view ----------
   const likesView = el('div', 'view hidden');
@@ -311,9 +330,102 @@ export function mountMatch(container: HTMLElement): () => void {
   let candidates: MatchProfile[] = [];
   let candidateIndex = 0;
 
-  async function loadCandidates(): Promise<void> {
+  // ---------- Filter state ----------
+  /** Active filter term (trimmed; '' = no filter). Also applied to LIKES YOU. */
+  let filterTerm = '';
+  /** Last batch loaded from Supabase (past swipes already removed). Filtered client-side. */
+  let pool: MatchProfile[] = [];
+  /** Profiles swiped on (from the DB + this session), so re-filtering never shows them again. */
+  const swipedIds = new Set<string>();
+  /** Filter term the current `pool` was fetched with server-side ('' = unfiltered batch). */
+  let poolTerm = '';
+  let candidatesSeq = 0;
+  let serverFilterTimer: number | null = null;
+
+  /** Case-insensitive substring match on role_primary, role_secondary and tags. */
+  function matchesFilter(p: MatchProfile, term: string): boolean {
+    if (!term) return true;
+    const t = term.toLowerCase();
+    const fields = [p.role_primary ?? '', p.role_secondary ?? '', ...toStringArray(p.tags)];
+    return fields.some((f) => f.toLowerCase().includes(t));
+  }
+
+  /**
+   * PostgREST `.or()` for a server-side filter: roles via ilike (substring, case-insensitive),
+   * tags via `cs` (array contains that exact element; tried as typed, lowercase and Capitalized).
+   * Values are double-quoted, and characters that would break the filter syntax are dropped.
+   */
+  function buildServerFilter(term: string): string | null {
+    const safe = term.replace(/["\\(),{}%*]/g, '').trim();
+    if (!safe) return null;
+    const capitalized = safe.charAt(0).toUpperCase() + safe.slice(1).toLowerCase();
+    const variants = [...new Set([safe, safe.toLowerCase(), capitalized])];
+    return [
+      `role_primary.ilike."%${safe}%"`,
+      `role_secondary.ilike."%${safe}%"`,
+      ...variants.map((v) => `tags.cs.{"${v}"}`),
+    ].join(',');
+  }
+
+  /** Rebuilds the swipe queue from the loaded pool for the current filter. */
+  function applyFilterToPool(): void {
+    candidates = pool.filter((p) => !swipedIds.has(p.id) && matchesFilter(p, filterTerm));
+    candidateIndex = 0;
+    renderCard();
+  }
+
+  function setFilterTerm(raw: string, immediateFetch: boolean): void {
+    const term = raw.trim();
+    if (filterInput.value.trim() !== term) filterInput.value = term;
+    clearFilterBtn.classList.toggle('hidden', term === '');
+    for (const [key, chip] of quickChipBtns) chip.classList.toggle('active', key === term.toLowerCase());
+    if (serverFilterTimer !== null) {
+      window.clearTimeout(serverFilterTimer);
+      serverFilterTimer = null;
+    }
+    const changed = term !== filterTerm;
+    filterTerm = term;
+    if (!currentUserId) return;
+
+    if (term === '') {
+      // Filter cleared: reload unfiltered profiles.
+      if (changed || poolTerm !== '') void loadCandidates();
+      return;
+    }
+    if (immediateFetch) {
+      void loadCandidates(term);
+      return;
+    }
+    // Typing: filter the loaded batch right away; renderCard() fetches more from the
+    // server (debounced) if nothing left in the batch matches.
+    applyFilterToPool();
+  }
+
+  filterInput.addEventListener('input', () => setFilterTerm(filterInput.value, false));
+  filterInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      setFilterTerm(filterInput.value, true);
+    } else if (ev.key === 'Escape' && filterInput.value) {
+      ev.preventDefault();
+      setFilterTerm('', true);
+    }
+  });
+  clearFilterBtn.addEventListener('click', () => {
+    setFilterTerm('', true);
+    filterInput.focus();
+  });
+  for (const [key, chip] of quickChipBtns) {
+    chip.addEventListener('click', () => {
+      // Clicking the active chip again clears the filter.
+      setFilterTerm(filterTerm.toLowerCase() === key ? '' : chip.textContent ?? key, true);
+    });
+  }
+
+  async function loadCandidates(term = ''): Promise<void> {
     if (!currentUserId) return;
     const uid = currentUserId;
+    const seq = ++candidatesSeq;
     swipeError.textContent = '';
     cardArea.replaceChildren(el('div', 'notice', 'Loading...'));
     setActionsEnabled(false);
@@ -321,6 +433,7 @@ export function mountMatch(container: HTMLElement): () => void {
     // Profiles already swiped on, to skip them.
     const swiped = new Set<string>();
     const swipesRes = await supabase.from('swipes').select('target_id').eq('actor_id', uid);
+    if (seq !== candidatesSeq) return;
     if (swipesRes.error) {
       console.error('[match] own swipes load failed:', swipesRes.error);
       swipeError.textContent = `Could not load your past swipes: ${swipesRes.error.message}`;
@@ -328,21 +441,33 @@ export function mountMatch(container: HTMLElement): () => void {
       for (const row of (swipesRes.data ?? []) as Array<{ target_id: string }>) swiped.add(row.target_id);
     }
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(PROFILE_COLUMNS)
-      .neq('id', uid)
-      .limit(CANDIDATE_FETCH_LIMIT);
-    if (currentUserId !== uid) return;
+    let query = supabase.from('profiles').select(PROFILE_COLUMNS).neq('id', uid);
+    const serverFilter = term ? buildServerFilter(term) : null;
+    if (serverFilter) query = query.or(serverFilter);
+    const { data, error } = await query.limit(CANDIDATE_FETCH_LIMIT);
+    if (currentUserId !== uid || seq !== candidatesSeq) return;
     if (error) {
       cardArea.replaceChildren();
       swipeError.textContent = `Could not load profiles: ${error.message}`;
       console.error('[match] candidates load failed:', error);
       return;
     }
-    candidates = ((data ?? []) as MatchProfile[]).filter((p) => !swiped.has(p.id));
-    candidateIndex = 0;
-    renderCard();
+    for (const id of swiped) swipedIds.add(id);
+    pool = ((data ?? []) as MatchProfile[]).filter((p) => !swiped.has(p.id));
+    poolTerm = term;
+    applyFilterToPool();
+  }
+
+  /** The filtered queue ran out: fetch matching profiles server-side (debounced, once per term). */
+  function maybeLoadMoreFiltered(): boolean {
+    if (!filterTerm || poolTerm === filterTerm || !currentUserId) return false;
+    if (serverFilterTimer !== null) window.clearTimeout(serverFilterTimer);
+    const term = filterTerm;
+    serverFilterTimer = window.setTimeout(() => {
+      serverFilterTimer = null;
+      if (filterTerm === term) void loadCandidates(term);
+    }, 350);
+    return true;
   }
 
   function setActionsEnabled(enabled: boolean): void {
@@ -353,17 +478,21 @@ export function mountMatch(container: HTMLElement): () => void {
   function renderCard(): void {
     const p = candidates[candidateIndex];
     if (!p) {
-      cardArea.replaceChildren(el('div', 'notice', 'No more profiles right now'));
       setActionsEnabled(false);
+      if (maybeLoadMoreFiltered()) {
+        cardArea.replaceChildren(el('div', 'notice', 'Searching...'));
+        return;
+      }
+      cardArea.replaceChildren(
+        el('div', 'notice', filterTerm ? `No more profiles matching "${filterTerm}"` : 'No more profiles right now'),
+      );
       return;
     }
 
     const card = el('div', 'card');
     // Large avatar (200px), shrinking on short windows so the buttons stay visible.
-    const avatar = makeAvatar(p, 200);
-    avatar.style.width = 'min(200px, 30vh)';
-    avatar.style.height = 'min(200px, 30vh)';
-    card.appendChild(avatar);
+    // Compact 80px avatar so the whole card fits without scrolling.
+    card.appendChild(makeAvatar(p, 80));
     card.appendChild(el('div', 'card-name', displayName(p)));
 
     const roles = [p.role_primary, p.role_secondary].map((r) => r?.trim()).filter((r): r is string => !!r);
@@ -412,6 +541,7 @@ export function mountMatch(container: HTMLElement): () => void {
       return;
     }
     if (data !== null && data !== undefined) console.log('[match] swipe_user result:', data);
+    swipedIds.add(p.id);
 
     candidateIndex += 1;
     renderCard();
@@ -456,8 +586,23 @@ export function mountMatch(container: HTMLElement): () => void {
       return;
     }
 
+    // Same filter as the SWIPE tab, when one is active.
+    const term = filterTerm;
+    const shownIds = term
+      ? actorIds.filter((id) => {
+          const fp = profiles.get(id);
+          return !!fp && matchesFilter(fp, term);
+        })
+      : actorIds;
+    if (shownIds.length === 0) {
+      likesArea.replaceChildren(el('div', 'notice', `No likes matching "${term}"`));
+      return;
+    }
+
     const grid = el('div', 'grid');
-    for (const id of actorIds) {
+    const nodes: HTMLElement[] = [];
+    if (term) nodes.push(el('div', 'filter-note', `Filtered by "${term}"`));
+    for (const id of shownIds) {
       const p = profiles.get(id) ?? null;
       const card = el('div', 'like-card');
       card.appendChild(makeAvatar(p, 64));
@@ -467,7 +612,7 @@ export function mountMatch(container: HTMLElement): () => void {
       if (p) card.addEventListener('click', () => openDetail(p, 'likes'));
       grid.appendChild(card);
     }
-    likesArea.replaceChildren(grid);
+    likesArea.replaceChildren(...nodes, grid);
   }
 
   // ============================================================================
@@ -502,7 +647,7 @@ export function mountMatch(container: HTMLElement): () => void {
       actions = [pass, like];
     }
 
-    showProfileView(p, closeDetail, { container: detailView, actions });
+    showProfileView(p, closeDetail, { container: detailView, actions, compact: true });
     tabs.classList.add('hidden');
     swipeView.classList.add('hidden');
     likesView.classList.add('hidden');

@@ -2,7 +2,7 @@ import './pet.css';
 import type { PadPoint } from './trackpad';
 import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   DEFAULT_TAIL_KEY_IDS,
@@ -525,6 +525,20 @@ let isWin7Ulw = false;
 let lastPadPoints: readonly PadPoint[] = [];
 let padUnavailable = false;
 let active3d = false;
+
+// Dock placement: the character is drawn above the bottom of its (transparent) window, so tell the
+// dock how much empty space sits under it. Sent when it changes, and every few seconds so a dock
+// that opens later still gets it.
+let lastDockMarginPx = -1;
+let lastDockMarginSentAt = 0;
+setInterval(() => {
+  const margin = !active3d && engine ? Math.round(engine.getDockBottomMarginPx()) : 0;
+  const now = performance.now();
+  if (Math.abs(margin - lastDockMarginPx) < 2 && now - lastDockMarginSentAt < 3000) return;
+  lastDockMarginPx = margin;
+  lastDockMarginSentAt = now;
+  void emitTo('dock', 'main-content-bottom-margin', margin).catch(() => {});
+}, 400);
 let privacyActive = false;
 let gameActive = false;
 let gpuEcoActive = false;
@@ -3387,7 +3401,9 @@ async function bootstrap(): Promise<void> {
         active3d && engine3d
           ? engine3d.hitTestCatZoneAtClientPoint(downX, downY)
           : engine?.hitTestCatZoneAtClientPoint(downX, downY) ?? null;
-      if (!hitTag && zone !== 'nose' && zone !== 'tail') {
+      // A loafing bunny's butt is a tap target too (click = jiggle), like the nose / tail.
+      const buttTap = !(active3d && engine3d) && (engine?.hitTestBunnyButtAtClientPoint(downX, downY) ?? false);
+      if (!hitTag && zone !== 'nose' && zone !== 'tail' && !buttTap) {
         await runPetWindowDrag();
         return;
       }

@@ -76,6 +76,18 @@ const PROFILE_VIEW_CSS = `
     font-size: 12px; font-weight: 800; letter-spacing: 0.06em;
   }
   .pv-back-wide:hover { border-color: #555; }
+
+  /* Compact variant (Match tab): small avatar, 8px between sections, back button tucked
+     into the card's corner, so the whole profile fits the window without scrolling. */
+  .pv-compact .pv-scroll { position: relative; padding: 0 12px 8px; }
+  .pv-compact .pv-top { position: absolute; top: 4px; left: 16px; z-index: 1; margin: 0; }
+  .pv-compact .pv-card { gap: 4px; padding: 10px 12px; }
+  .pv-compact .pv-avatar { width: 72px; height: 72px; font-size: 30px; }
+  .pv-compact .pv-name { font-size: 18px; line-height: 1.25; }
+  .pv-compact .pv-section { margin-top: 8px; padding: 8px 10px; }
+  .pv-compact .pv-label { margin-bottom: 4px; }
+  .pv-compact .pv-text { font-size: 13px; line-height: 1.4; }
+  .pv-compact .pv-actions { padding: 6px 0 8px; }
 `;
 
 function ensureStyles(): void {
@@ -132,6 +144,8 @@ export interface ProfileViewOptions {
    * the bottom bar shows a "← Back" button instead.
    */
   actions?: HTMLElement[];
+  /** Tighter layout (72px avatar, 8px section spacing) that fits a short window without scrolling. */
+  compact?: boolean;
 }
 
 /**
@@ -189,5 +203,6 @@ export function showProfileView(profile: FullProfile, onBack: () => void, opts: 
     bottom.appendChild(back);
   }
 
+  opts.container.classList.toggle('pv-compact', !!opts.compact);
   opts.container.replaceChildren(scroll, bottom);
 }

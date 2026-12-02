@@ -2501,6 +2501,7 @@ async fn open_social_window(app: AppHandle, tab: String) -> Result<(), String> {
             .title("Moyu Office")
             .inner_size(SOCIAL_WINDOW_W, SOCIAL_WINDOW_H)
             .resizable(false)
+            .maximizable(false)
             // Frameless: the views' own headers are the title bar (and drag region).
             .decorations(false)
             // On top, like the cat and the dock.
@@ -2665,7 +2666,7 @@ async fn open_dock_window(app: AppHandle) -> Result<(), String> {
                     // dock never flashes at the OS default position before its script loads.
                     if let Some(((px, py, pw, ph), _, sf)) = current_pet_rect_and_monitor(&app) {
                         let dw = (DOCK_LOGICAL_W * sf).round() as i32;
-                        let _ = w.set_position(PhysicalPosition::new(px + pw / 2 - dw / 2, py + ph));
+                        let _ = w.set_position(PhysicalPosition::new(px + pw / 2 - dw / 2, py + ph + 4));
                     }
                     w
                 }

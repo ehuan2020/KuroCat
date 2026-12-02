@@ -34,6 +34,7 @@ import {
 import type { CatNameTagConfig } from './catNameTag';
 import { CatNameTag2D } from './catNameTag2d';
 import { computeBodySpotTransform, computeDesktop2DViewportTransform } from './cat2dMath';
+import { BUNNY_CROPS, loadBunnySprites, type BunnySprite, type BunnySprites } from './bunnySprites';
 
 export const LOGICAL_W = 420;
 export const LOGICAL_H = 440;
@@ -221,23 +222,6 @@ const BODY_SLICES: Array<{ t: number; hw: number }> = [
   { t: 1.00, hw: 46 }, // cozy bottom rest
 ];
 
-// Leaf-eared bunny silhouette (egg/pear body: narrow rounded crown -> widest low belly -> flat-ish seat)
-const BUNNY_CROWN_T = 0.05;
-const BUNNY_SLICES: Array<{ t: number; hw: number }> = [
-  { t: 0.09, hw: 37 },
-  { t: 0.14, hw: 51 },
-  { t: 0.21, hw: 59 },
-  { t: 0.30, hw: 63 },
-  { t: 0.40, hw: 69 },
-  { t: 0.51, hw: 75 },
-  { t: 0.62, hw: 80 },
-  { t: 0.73, hw: 83 },
-  { t: 0.83, hw: 82 },
-  { t: 0.91, hw: 76 },
-  { t: 0.97, hw: 63 },
-  { t: 1.00, hw: 46 },
-];
-
 type RenderPacingTier = 'action' | 'ambient' | 'idle' | 'sleep';
 
 const ACTION_RENDER_AFTER_MS = 2200;
@@ -353,6 +337,24 @@ export class KuroCatEngine {
   private chromaKeyBg: string | null = null;
   private embedded = false;
   private dafeiyu = new DaFeiYuRenderer();
+  // Sprite-based bunny (default look): null until the sprites have loaded (vector bunny meanwhile).
+  private bunnySprites: BunnySprites | null = null;
+  private bunnyKbKeys: { cx: number; cy: number; w: number; h: number } | null = null;
+  /** When the current loaf began (performance.now ms), or -1 when not loafing. Drawing-only. */
+  private bunnyLoafStartAt = -1;
+  /** Body pose switch tracking: current pose, the previous one, and when the switch happened. */
+  private bunnyPoseCur: string | null = null;
+  private bunnyPosePrev: string | null = null;
+  private bunnyPoseSwitchAt = -1e9;
+  /** Loafed body transform this frame (for butt hit-testing), or null when not in the loaf pose. */
+  private bunnyLoafXf: { tx: number; ty: number; sy: number; k: number } | null = null;
+  /** When the last butt jiggle started (performance.now ms). */
+  private bunnyJiggleAt = -1e9;
+  /** When the last top-butt (middle / lower back) jiggle started (performance.now ms). */
+  private bunnyTopJiggleAt = -1e9;
+  /** Knock direction of each slap: -1 = chunk swings left, +1 = right (away from the click). */
+  private bunnyJiggleDir: -1 | 1 = -1;
+  private bunnyTopJiggleDir: -1 | 1 = -1;
   private readonly nameTag2d = new CatNameTag2D();
   private catTail = {
     heldVks: new Set<number>(),
@@ -1375,6 +1377,24 @@ export class KuroCatEngine {
   }
 
   public onCatTapAtClientPoint(clientX: number, clientY: number): CatHitZone {
+    // Loafing bunny: a click on its butt just jiggles it (no wake, pet or boop; it keeps loafing).
+    // Bottom zone -> bottom jiggle (checked first); middle zone -> top-butt jiggle.
+    const loafZone = this.privacyMode ? null : this.bunnyLoafZoneAt(clientX, clientY);
+    if (loafZone) {
+      // Knocked away from where it was slapped: a click on the chunk's right side sends it left.
+      const local = this.bunnyLoafLocalAt(clientX, clientY);
+      const zoneBox = loafZone === 'bottom' ? KuroCatEngine.BUNNY_LOAF_BUTT : KuroCatEngine.BUNNY_LOAF_TOP_BUTT;
+      const dir: -1 | 1 = local && local.lx < (zoneBox.x0 + zoneBox.x1) / 2 ? 1 : -1;
+      if (loafZone === 'bottom') {
+        this.bunnyJiggleAt = performance.now();
+        this.bunnyJiggleDir = dir;
+      } else {
+        this.bunnyTopJiggleAt = performance.now();
+        this.bunnyTopJiggleDir = dir;
+      }
+      this.wakeAction();
+      return null;
+    }
     const zone = this.hitTestCatZoneAtClientPoint(clientX, clientY);
     if (!zone || this.privacyMode) return zone;
     this.applyRemoteTap(zone);
@@ -1391,6 +1411,11 @@ export class KuroCatEngine {
         this.petEnergy = Math.max(this.petEnergy, 0.72);
         this.squashSpring.kick(1.2);
         this.wakeAction();
+      } else if (this.isBunnyLook && this.bunnyLoafStartAt >= 0) {
+        // Loafing bunny: a click is a pet (same energy as a hover-rub), not a boop; it stays loafed.
+        this.wakeCat(performance.now(), 'gentle');
+        this.petEnergy = Math.max(this.petEnergy, 0.72);
+        this.wakeAction();
       } else {
         // Hover-rub handles petting/chin-scratch; direct click on face/head immediately triggers cross-eyed boop!
         this.triggerBoopDemo();
@@ -1400,6 +1425,8 @@ export class KuroCatEngine {
       this.squashSpring.kick(1.8);
       if (Math.random() < 0.5) this.earTwitchLeft = 1;
       else this.earTwitchRight = 1;
+      // Loafing bunny: a click on the body is a pet too (content face), still loafed.
+      if (this.isBunnyLook && this.bunnyLoafStartAt >= 0) this.petEnergy = Math.max(this.petEnergy, 0.72);
       this.wakeAction();
     }
   }
@@ -2200,6 +2227,12 @@ export class KuroCatEngine {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Could not initialize 2D canvas context');
     this.ctx = ctx;
+    loadBunnySprites()
+      .then((sprites) => {
+        this.bunnySprites = sprites;
+        this.wakeAction();
+      })
+      .catch((err) => console.warn('[bunny] sprites failed to load; using vector bunny:', err));
 
     for (const layout of Object.values(KEYBOARD_LAYOUTS)) {
       for (const k of layout.keys) {
@@ -2953,8 +2986,10 @@ export class KuroCatEngine {
     const leanAmp = this.keyboardLayout === '108' ? 76 : this.keyboardLayout === '98' ? 62 : 46;
     const scruffSwingX = this.scruffAmount * this.scruffSwing * 30 * Math.pow(Math.max(0, t - 0.14), 1.3);
     const peekCalm = 1 - Math.max(0, Math.min(1, this.peekAmount));
+    // The bunny leans toward the mouse at 30% of the cat's amount; nothing else changes.
+    const mouseLeanScale = this.isBunnyLook ? 0.3 : 1;
     const leanX =
-      (this.spineLean * leanAmp + this.typingSway * 25 + this.strikeRock * 10) * shearCurve * peekCalm +
+      (this.spineLean * leanAmp * mouseLeanScale + this.typingSway * 25 + this.strikeRock * 10) * shearCurve * peekCalm +
       scruffSwingX;
     const swayDipY = Math.abs(this.typingSway) * 4.0 * shearCurve;
     const sleepSinkY = this.sleepAmount * 16.5 * shearCurve;
@@ -2977,7 +3012,7 @@ export class KuroCatEngine {
       stretchCurveY +
       scruffLiftY;
     // Slight forward drop when leaning deeply to the mouse
-    const leanDropY = Math.abs(this.spineLean) * 6 * shearCurve;
+    const leanDropY = Math.abs(this.spineLean) * mouseLeanScale * 6 * shearCurve;
     return {
       x: this.catCenterX + leanX,
       y: this.catTopY + t * this.catHeight + hunchY + leanDropY,
@@ -4999,9 +5034,27 @@ export class KuroCatEngine {
     // Layer 1: Desk peripherals (Plan A flat-on-desk 2D Gamepad OR Mini mouse / drawing tablet & mechanical keyboard!)
     // Drawn in Layer 1 BEFORE drawTail (Layer 2) & drawPaw (Layer 4) so BOTH paws and the 3rd-hand tail render cleanly ON TOP!
     const peekP = Math.max(0, Math.min(1, this.peekAmount));
+    // Sprite bunny: keyboard & mouse come from props.png, floating in front of the body (drawn after it).
+    // The default look never falls back to the old procedural keyboard / mouse: without its sprites
+    // (still loading, or failed) it draws no desk props at all.
+    const bunnyLookProps = this.isBunnyLook && !this.gamepadActive;
+    const bunnyProps = bunnyLookProps && this.bunnySprites !== null;
+    if (!bunnyProps) {
+      this.bunnyKbKeys = null;
+    }
     if (peekP < 0.78) {
       if (this.gamepadActive) {
         this.drawGamepad2D(ctx, peekP);
+      } else if (bunnyLookProps) {
+        if (bunnyProps && this.tabletActive) {
+          ctx.save();
+          if (peekP > 0.01) {
+            ctx.globalAlpha = Math.max(0, 1 - peekP * 1.35);
+            ctx.translate(0, peekP * 54);
+          }
+          this.drawDrawingTablet(ctx);
+          ctx.restore();
+        }
       } else {
         ctx.save();
         if (peekP > 0.01) {
@@ -5028,8 +5081,8 @@ export class KuroCatEngine {
       ctx.translate(-pivotX, -pivotY);
     }
 
-    // Layer 2: Plush cat tail (tucks away cleanly when peeking from edge!)
-    if (peekP < 0.55) {
+    // Layer 2: Plush cat tail (tucks away cleanly when peeking from edge!). The bunny has no tail.
+    if (peekP < 0.55 && !this.isBunnyLook) {
       ctx.save();
       if (peekP > 0.02) ctx.globalAlpha = Math.max(0, 1 - peekP * 1.9);
       this.drawTail(ctx);
@@ -5037,13 +5090,33 @@ export class KuroCatEngine {
     }
 
     // Layer 3: Exact measured spine-deformable cat silhouette (ears, cheeks, neck, pear belly, grounded hind feet, eyes & tiny whiskers)
-    this.drawCatBody(ctx, breath, purrShift);
+    // Sprite bunny loafing: it sits on top of the keyboard, so the props go behind the body.
+    const bunnyLoafOnKb = bunnyProps && this.bunnyLoafProgress() >= 0.5;
+    if (bunnyLoafOnKb && peekP < 0.78) {
+      ctx.save();
+      if (peekP > 0.01) ctx.globalAlpha = Math.max(0, 1 - peekP * 1.35);
+      this.drawBunnyProps(ctx);
+      ctx.restore();
+    }
+
+    // Sprite bunny at the screen edge: from halfway into the peek, side.png (drawn below, in
+    // screen-edge space) replaces the body pose.
+    const bunnySidePeek = this.isBunnyLook && this.bunnySprites !== null && peekP >= 0.5;
+    if (!bunnySidePeek) this.drawCatBody(ctx, breath, purrShift);
+
+    // Sprite bunny: floating keyboard + mouse in front of the belly (paws draw on top of them).
+    if (bunnyProps && !bunnyLoafOnKb && peekP < 0.78) {
+      ctx.save();
+      if (peekP > 0.01) ctx.globalAlpha = Math.max(0, 1 - peekP * 1.35);
+      this.drawBunnyProps(ctx);
+      ctx.restore();
+    }
 
     // Helper for 2D Cat Collar Name Tag:
     // Normally drawn AFTER front arms so mouse-reaching/typing shoulder caps never bite into the fish tag;
     // when paws cover the eyes (privacy mode) or hug a Churu treat stick, keep collar behind paws & treat.
     const drawCollarNameTag = () => {
-      if (!this.nameTag2d.isCollarActive()) return;
+      if (!this.nameTag2d.isCollarActive() || bunnySidePeek) return;
       const bunny = this.isBunnyLook;
       const neckPt = this.spinePoint(bunny ? 0.58 : 0.38, breath);
       this.nameTag2d.step(this.lastDt, neckPt.x + purrShift, this.scruffSwing, this.scruffAmount);
@@ -5081,8 +5154,14 @@ export class KuroCatEngine {
     ctx.restore();
 
     // Layer 4.8: Screen-edge-aligned 2D gripping paws hugging flush around the vertical left/right screen border!
-    if (peekP > 0.22) {
+    if (peekP > 0.22 && !this.isBunnyLook) {
       this.drawScreenEdgePeekPaws(ctx, peekP);
+    }
+    // Sprite bunny: peeking over the screen edge with side.png (ears reset to rest otherwise).
+    if (bunnySidePeek && this.bunnySprites) {
+      this.drawBunnySidePeek(ctx, this.bunnySprites, peekP);
+    } else {
+      this.resetBunnySideEars();
     }
 
     // Layer 5: Organic bouncing 3D keycap bubbles & crisp mouse click badges (hidden while peeking or holding gamepad)
@@ -5100,28 +5179,30 @@ export class KuroCatEngine {
     const slamX = Math.min(this.logicalW - 22, hipRight.x + 132);
     const slamY = hipRight.y + 30;
 
-    // Comic white starburst impact + 3 playful dust puffs!
-    this.fxParticles.push({
-      kind: 'bang',
-      x: slamX,
-      y: slamY - 4,
-      vx: 0,
-      vy: -8,
-      size: 16,
-      createdAt: now,
-      lifetime: 240,
-    });
-    for (const s of [-1, 0, 1]) {
+    // Comic white starburst impact + 3 playful dust puffs! (Not for the bunny: it has no tail to slam.)
+    if (!this.isBunnyLook) {
       this.fxParticles.push({
-        kind: 'dust',
-        x: slamX + s * 6,
-        y: slamY,
-        vx: s * 36 + (Math.random() - 0.5) * 14,
-        vy: -24 - Math.random() * 18,
-        size: 6.5 + Math.random() * 2.5,
+        kind: 'bang',
+        x: slamX,
+        y: slamY - 4,
+        vx: 0,
+        vy: -8,
+        size: 16,
         createdAt: now,
-        lifetime: 460,
+        lifetime: 240,
       });
+      for (const s of [-1, 0, 1]) {
+        this.fxParticles.push({
+          kind: 'dust',
+          x: slamX + s * 6,
+          y: slamY,
+          vx: s * 36 + (Math.random() - 0.5) * 14,
+          vy: -24 - Math.random() * 18,
+          size: 6.5 + Math.random() * 2.5,
+          createdAt: now,
+          lifetime: 460,
+        });
+      }
     }
     this.deskHopSpring.kick(-38);
     this.squashSpring.kick(2.4);
@@ -5687,7 +5768,8 @@ export class KuroCatEngine {
       return;
     }
     if (this.isBunnyLook) {
-      this.drawBunnyBody(ctx, breath, purrShift);
+      // Sprites only: while they load (or if they failed) nothing is drawn - never the old art.
+      if (this.bunnySprites) this.drawBunnySpriteBody(ctx, this.bunnySprites, breath, purrShift);
       return;
     }
     const isRagdoll = this.catBreed === 'ragdoll';
@@ -6097,445 +6179,678 @@ export class KuroCatEngine {
     return this.catBreed === 'black' && !this.customSkin;
   }
 
-  /** Leaf-eared bunny: egg body, leaf ears, grumpy V-brow face, round feet. Driven by the same spine/state as the cat. */
-  private drawBunnyBody(ctx: CanvasRenderingContext2D, breath: number, purrShift: number): void {
-    const headCenter = this.spinePoint(0.24, breath);
-    const hcx = headCenter.x + purrShift;
-    const hcy = headCenter.y;
-    const tilt = this.headTilt;
-    const scruffSlim = Math.min(1, this.scruffAmount) * 0.14;
-    const bellySwell = 1 + this.typingHunch * 0.04 + this.sleepAmount * 0.085 - scruffSlim;
+  // ============================================================================
+  // Sprite bunny (src/assets/bunny). All geometry still comes from the spine / paw logic;
+  // only the drawing is swapped. Source-pixel constants refer to the 1230x1278 sprite frames.
+  // ============================================================================
 
-    // Rotate upper-body points around the head center by headTilt (fades out down the torso)
-    const tiltPt = (x: number, y: number, w: number): Vec2 => {
-      const ang = tilt * w;
-      if (Math.abs(ang) < 1e-5) return { x, y };
-      const c = Math.cos(ang);
-      const s = Math.sin(ang);
-      const rx = x - hcx;
-      const ry = y - hcy;
-      return { x: hcx + rx * c - ry * s, y: hcy + rx * s + ry * c };
-    };
-    const tiltW = (t: number) => (t <= 0.3 ? 1 : t >= 0.5 ? 0 : (0.5 - t) / 0.2);
+  /** World px per source px for every bunny sprite. */
+  private static readonly BUNNY_S = 0.262;
+  /**
+   * Bongo-style body poses. Each sprite has its own frame and scale, so each lists: its feet
+   * anchor (ax = body centre x, by = feet bottom), `k` = scale up to the idle body's size, and
+   * where the face overlay goes on it (fx, fy = face centre, fs = face scale), all in that
+   * sprite's own source px. The face sits eye-to-eye on the faces baked into the down poses.
+   */
+  /** Returning to the idle pose grows it from 95% to 100% over this long (ms). */
+  private static readonly BUNNY_IDLE_GROW_MS = 80;
 
-    const leftPts: Vec2[] = [];
-    const rightPts: Vec2[] = [];
-    for (const slice of BUNNY_SLICES) {
-      const sp = this.spinePoint(slice.t, breath);
-      const hw = slice.hw * (slice.t > 0.45 ? bellySwell : 1);
-      const w = tiltW(slice.t);
-      leftPts.push(tiltPt(sp.x + purrShift - hw, sp.y, w));
-      rightPts.push(tiltPt(sp.x + purrShift + hw, sp.y, w));
+  private static readonly BUNNY_POSES = {
+    idle: { ax: 595, by: 1194, k: 1, fx: 647, fy: 680, fs: 1, lid: '#d6ee84' },
+    left: { ax: 287, by: 918, k: 1.77, fx: 334.5, fy: 640, fs: 0.54, lid: '#d6ee84' },
+    right: { ax: 286, by: 918, k: 1.75, fx: 330, fy: 636, fs: 0.57, lid: '#d6ee84' },
+    both: { ax: 598, by: 1168, k: 1, fx: 684.5, fy: 677.5, fs: 1, lid: '#d6ee84' },
+    // body_loaf.png: eyes at ~(715,789) / (872,780), so the face is ~0.86x the face sprite.
+    // Its skin is lighter, so closed eyelids use the loaf's own tone (sampled beside the eyes).
+    loaf: { ax: 584, by: 1022, k: 1, fx: 783, fy: 804, fs: 0.86, lid: '#dcf38a' },
+  } as const;
+
+  /** Left-half keys (by key id); the rest of the right list is the right half. */
+  private static readonly BUNNY_LEFT_KEYS = new Set([
+    'q', 'w', 'e', 'r', 't', 'a', 's', 'd', 'f', 'g', 'z', 'x', 'c', 'v', 'b', 'tab', 'caps', 'lshift',
+  ]);
+  private static readonly BUNNY_RIGHT_KEYS = new Set([
+    'y', 'u', 'i', 'o', 'p', 'h', 'j', 'k', 'l', 'n', 'm',
+    'minus', 'equal', 'lb', 'rb', 'bslash', 'semi', 'quote', 'comma', 'dot', 'slash',
+  ]);
+
+  /**
+   * Which body pose to show from the keys currently held: listed keys by keyboard half, any other
+   * key by the side the engine already assigns it to. No keys held -> idle immediately.
+   */
+  private bunnyPose(): 'idle' | 'left' | 'right' | 'both' {
+    let left = false;
+    let right = false;
+    for (const h of this.heldKeys.values()) {
+      if (KuroCatEngine.BUNNY_LEFT_KEYS.has(h.specId)) left = true;
+      else if (KuroCatEngine.BUNNY_RIGHT_KEYS.has(h.specId)) right = true;
+      else if (h.side === 'left') left = true;
+      else right = true;
     }
-    const crownSp = this.spinePoint(BUNNY_CROWN_T, breath);
-    const crown = tiltPt(crownSp.x + purrShift, crownSp.y, 1);
-    const basePt = this.spinePoint(1.0, breath);
-    const bottom = { x: basePt.x + purrShift, y: basePt.y + 5 };
+    return left && right ? 'both' : left ? 'left' : right ? 'right' : 'idle';
+  }
 
-    ctx.save();
+  private drawBunnySpriteBody(ctx: CanvasRenderingContext2D, sp: BunnySprites, breath: number, purrShift: number): void {
+    const S = KuroCatEngine.BUNNY_S;
 
-    // 1) Small round feet, mostly tucked under the body (dangle when scruffed)
-    const sc = Math.min(1, this.scruffAmount);
-    const footDrop = sc * 12.0;
-    const footSway = sc * this.scruffSwing * 14;
-    const footRot = sc * this.scruffSwing * 0.24;
-    for (const sgn of [-1, 1]) {
-      const fx = basePt.x + sgn * 28 + footSway;
-      const fy = basePt.y + 6 + footDrop;
-      const fg = ctx.createRadialGradient(fx - 4, fy - 4, 1, fx, fy, 18);
-      fg.addColorStop(0, '#e6f590');
-      fg.addColorStop(1, '#bcdc56');
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.ellipse(fx, fy, 17 * (1 - sc * 0.14), 11 * (1 + sc * 0.24), footRot, 0, Math.PI * 2);
-      ctx.fill();
+    const loafT = this.bunnyLoafProgress();
+    const showLoaf = loafT >= 0.5;
+
+    type PoseName = keyof typeof KuroCatEngine.BUNNY_POSES;
+    const poseName: PoseName = showLoaf ? 'loaf' : this.bunnyPose();
+
+    // Remember the previous pose whenever the pose changes (for the return-to-idle grow).
+    const nowPose = performance.now();
+    if (this.bunnyPoseCur !== poseName) {
+      this.bunnyPosePrev = this.bunnyPoseCur;
+      this.bunnyPoseCur = poseName;
+      this.bunnyPoseSwitchAt = nowPose;
     }
+    const growU = Math.min(1, (nowPose - this.bunnyPoseSwitchAt) / KuroCatEngine.BUNNY_IDLE_GROW_MS);
+    const prevPose = this.bunnyPosePrev as PoseName | null;
 
-    // 2) Leaf ears (drawn before the body so their narrow bases tuck under the crown)
-    const nowEar = performance.now();
-    const earAct = this.idleAct;
-    const earActU = earAct && earAct.kind === 'ear' ? Math.max(0, Math.min(1, (nowEar - earAct.t0) / earAct.dur)) : 0;
-    const lFlick = earAct && earAct.kind === 'ear' && earAct.side === -1 ? Math.sin(earActU * Math.PI * 3) * 0.24 * (1 - earActU) : 0;
-    const rFlick = earAct && earAct.kind === 'ear' && earAct.side === 1 ? Math.sin(earActU * Math.PI * 3) * 0.24 * (1 - earActU) : 0;
-    const lTwitch = Math.sin(this.earTwitchLeft * Math.PI) * 0.12 + lFlick + this.groomEarPressLeft * 0.44;
-    const rTwitch = Math.sin(this.earTwitchRight * Math.PI) * 0.12 + rFlick + this.groomEarPressRight * 0.44;
-    const earPerk = this.earPerkSpring.x;
-    const earLen = 94 * (1 - this.typingHunch * 0.1) * (1 - Math.max(0, -earPerk) * 0.12);
-    const earSpread = 0.56 - earPerk * 0.55 + this.sleepAmount * 0.32;
+    // Follow the existing spine: base anchors the feet; head offset drives skew (lean / sway)
+    // and vertical squash (hunch, sleep sink, yawn lift...).
+    const base = this.spinePoint(1.0, breath);
+    const head = this.spinePoint(0.24, breath);
+    const restSpan = 0.76 * this.catHeight;
+    const spineSy = Math.max(0.82, Math.min(1.12, (base.y - head.y) / restSpan));
+    const skew = (head.x - base.x) / restSpan;
+    const rot = this.headTilt * 0.35;
+    const tx = base.x + purrShift;
 
+    // Headphones (back half) stay in the original head space.
     ctx.save();
-    ctx.translate(hcx, hcy);
-    ctx.rotate(tilt);
-    const crownLocalY = crownSp.y - hcy;
-    this.drawBunnyEar(ctx, -1, -16 + this.faceTurnX * 0.18, crownLocalY + 10, -(earSpread + lTwitch), earLen);
-    this.drawBunnyEar(ctx, 1, 16 + this.faceTurnX * 0.18, crownLocalY + 10, earSpread + rTwitch, earLen);
+    ctx.translate(head.x + purrShift, head.y);
+    ctx.rotate(this.headTilt);
     this.drawHeadphonesBack(ctx);
     ctx.restore();
 
-    // 3) Egg body: smooth closed spline through crown -> right side -> bottom -> left side
-    const loop: Vec2[] = [crown, ...rightPts, bottom, ...leftPts.slice().reverse()];
-    const traceBody = () => {
-      ctx.beginPath();
-      const n = loop.length;
-      const last = loop[n - 1];
-      ctx.moveTo((last.x + loop[0].x) * 0.5, (last.y + loop[0].y) * 0.5);
-      for (let i = 0; i < n; i++) {
-        const p = loop[i];
-        const q = loop[(i + 1) % n];
-        ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) * 0.5, (p.y + q.y) * 0.5);
-      }
-      ctx.closePath();
-    };
+    const faceSrcCx = (BUNNY_CROPS.face[0] + BUNNY_CROPS.face[2]) / 2;
+    const faceSrcCy = (BUNNY_CROPS.face[1] + BUNNY_CROPS.face[3]) / 2;
 
-    const bellyHi = this.spinePoint(0.5, breath);
-    const bellyMid = this.spinePoint(0.64, breath);
-    const bodyGrad = ctx.createRadialGradient(hcx - 18, bellyHi.y, 6, hcx - 4, bellyMid.y, 132);
-    bodyGrad.addColorStop(0.0, '#eef8a0');
-    bodyGrad.addColorStop(0.5, '#e2f38c');
-    bodyGrad.addColorStop(1.0, '#c8e860');
-    traceBody();
-    ctx.fillStyle = bodyGrad;
-    ctx.fill();
-
-    ctx.save();
-    traceBody();
-    ctx.clip();
-    // Green flush on the crown where the ears sprout (like a radish top)
-    const topTintEnd = this.spinePoint(0.36, breath);
-    const topTint = ctx.createLinearGradient(crown.x, crown.y, crown.x, topTintEnd.y);
-    topTint.addColorStop(0.0, 'rgba(112, 198, 52, 0.85)');
-    topTint.addColorStop(0.45, 'rgba(150, 214, 72, 0.35)');
-    topTint.addColorStop(1.0, 'rgba(170, 224, 90, 0)');
-    ctx.fillStyle = topTint;
-    ctx.fillRect(hcx - 120, crown.y - 20, 240, topTintEnd.y - crown.y + 24);
-    // Soft rim shading toward the lower sides
-    const sideShade = ctx.createRadialGradient(hcx, bellyMid.y - 10, 50, hcx, bellyMid.y - 10, 120);
-    sideShade.addColorStop(0.0, 'rgba(150, 196, 60, 0)');
-    sideShade.addColorStop(1.0, 'rgba(150, 196, 60, 0.22)');
-    ctx.fillStyle = sideShade;
-    ctx.fillRect(hcx - 130, crown.y, 260, bottom.y - crown.y + 10);
-    // Glossy vinyl sheen on the upper-left shoulder
-    const hiPt = tiltPt(hcx - 32, this.spinePoint(0.3, breath).y, 1);
-    const sheen = ctx.createRadialGradient(hiPt.x, hiPt.y, 2, hiPt.x, hiPt.y, 30);
-    sheen.addColorStop(0, 'rgba(255, 255, 235, 0.42)');
-    sheen.addColorStop(1, 'rgba(255, 255, 235, 0)');
-    ctx.fillStyle = sheen;
-    ctx.beginPath();
-    ctx.ellipse(hiPt.x, hiPt.y, 22, 32, -0.35 + tilt, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 4) Face (head space: origin at head center, rotated by head tilt)
-    ctx.save();
-    ctx.translate(hcx, hcy);
-    ctx.rotate(tilt);
-    this.drawBunnyFace(ctx);
-    this.drawHeadphonesFront(ctx);
-    ctx.restore();
-
-    ctx.restore();
-  }
-
-  private drawBunnyEar(
-    ctx: CanvasRenderingContext2D,
-    side: -1 | 1,
-    baseX: number,
-    baseY: number,
-    angle: number,
-    len: number,
-  ): void {
-    ctx.save();
-    ctx.translate(baseX, baseY);
-    ctx.rotate(angle);
-    ctx.scale(side, 1);
-    // Leaf / teardrop: narrow stem at the head, broad rounded blade near the tip
-    ctx.beginPath();
-    ctx.moveTo(-7, 6);
-    ctx.bezierCurveTo(-12, -len * 0.22, -27, -len * 0.46, -25, -len * 0.76);
-    ctx.bezierCurveTo(-23, -len * 1.04, 18, -len * 1.08, 23, -len * 0.8);
-    ctx.bezierCurveTo(27, -len * 0.55, 13, -len * 0.24, 8, 6);
-    ctx.closePath();
-    const g = ctx.createRadialGradient(-2, -len * 0.66, 3, -1, -len * 0.55, len * 0.62);
-    g.addColorStop(0, '#88dd40');
-    g.addColorStop(1, '#4ab820');
-    ctx.fillStyle = g;
-    ctx.fill();
-
-    // Lighter rounded top lobe (catches the light like the reference)
-    ctx.save();
-    ctx.clip();
-    const lobe = ctx.createRadialGradient(-4, -len * 0.86, 2, -4, -len * 0.86, 22);
-    lobe.addColorStop(0, 'rgba(170, 236, 110, 0.75)');
-    lobe.addColorStop(1, 'rgba(170, 236, 110, 0)');
-    ctx.fillStyle = lobe;
-    ctx.fillRect(-30, -len * 1.1, 60, 40);
-    ctx.restore();
-
-    // Subtle leaf vein / fold sweeping up the blade
-    ctx.strokeStyle = 'rgba(150, 226, 96, 0.7)';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(3, -len * 0.1);
-    ctx.quadraticCurveTo(8, -len * 0.5, -6, -len * 0.84);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawBunnyFace(ctx: CanvasRenderingContext2D): void {
-    const ink = '#1a1a0a';
-    const browInk = '#2a2a1a';
-    const wShift = this.faceTurnX * 0.72;
-    const drop = this.typingHunch * 5; // looks down at the keyboard while typing
-    const browBaseY = 27 + drop;
-    const eyeY = 36 + drop;
-    const noseY = 51 + drop;
-    const eyeSpread = 27;
-
+    // Eyelids: blink / slow blink / sleep / doze / yawn / stretch / groom / privacy close the grumpy eyes.
     const nowEye = performance.now();
     const slowBlinkVal =
       this.idleAct && this.idleAct.kind === 'slowBlink'
         ? 0.92 * Math.sin(Math.max(0, Math.min(1, (nowEye - this.idleAct.t0) / this.idleAct.dur)) * Math.PI)
         : 0;
     const blinkVal = Math.max(this.isBlinking ? 1 - Math.abs(this.blinkProgress - 1) : 0, slowBlinkVal);
-    const yawnClose = Math.min(1, this.yawnAmount * 1.45);
-    const stretchClose = Math.min(1, this.stretchAmount * 1.25);
-    const groomClose = Math.min(0.85, this.groomAmount * 0.95);
-    const closedness = Math.max(blinkVal, this.privacyClose, this.sleepAmount, this.dozeLidClose, yawnClose, stretchClose, groomClose);
-    const happy = Math.min(1, Math.max(this.squintAmount * 1.1, this.chinAmount * 1.2, this.treatBlissAmt * 1.3, this.kneadAmount * 0.9));
-    const curious = Math.min(1, this.curiousAmount);
-    const scruff = Math.min(1, this.scruffAmount);
-    const cross = this.crossAmount;
-    const dizzy = this.dizzyAmount;
-    // 1 = full grumpy V, 0 = neutral, negative = happy inverted V
-    const anger = (1 - happy) * (1 - happy) * (0.78 + cross * 0.22) * (1 - curious * 0.35) - happy * 0.9;
+    const closed = this.dizzyAmount > 0.05
+      ? 0
+      : Math.min(1, Math.max(
+          blinkVal,
+          this.privacyClose,
+          this.sleepAmount,
+          this.dozeLidClose,
+          Math.min(1, this.yawnAmount * 1.45),
+          Math.min(1, this.stretchAmount * 1.25),
+          Math.min(0.85, this.groomAmount * 0.95),
+        ));
+    // Eye centres / radii in the face sprite's frame (source px).
+    const eyes: Array<[number, number, number, number]> = [
+      [602.5, 661.5, 33, 26],
+      [784.5, 653, 25, 25],
+    ];
+    // Content / happy (petting, chin scratch, treat bliss - existing amounts, read-only).
+    const happy = Math.min(1, Math.max(this.squintAmount, this.chinAmount * 1.2, this.treatBlissAmt * 1.3));
 
-    // Blush when content / shy
-    const blushAmt = Math.max(happy * 0.8, this.privacyClose * 0.9);
-    if (blushAmt > 0.08) {
-      ctx.fillStyle = `rgba(255, 168, 150, ${(0.32 * blushAmt).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(wShift - 44, eyeY + 13, 9, 5, -0.08, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(wShift + 44, eyeY + 13, 9, 5, 0.08, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    /** Draws one whole pose (body, face, eyelids, mouth), uniformly scaled by `scale` about its feet. */
+    const drawPose = (name: PoseName, scale: number) => {
+      const P = KuroCatEngine.BUNNY_POSES[name];
+      const spr =
+        name === 'loaf'
+          ? sp.bodyLoaf
+          : name === 'left'
+            ? sp.bodyLeftDown
+            : name === 'right'
+              ? sp.bodyRightDown
+              : name === 'both'
+                ? sp.bodyBothDown
+                : sp.bodyIdle;
+      const isLoaf = name === 'loaf';
+      // ~1s settle: the idle body sinks/squashes for the first half, then the loaf settles in.
+      const settle =
+        loafT <= 0
+          ? 1
+          : isLoaf
+            ? 1.06 - 0.06 * Math.max(0, Math.min(1, (loafT - 0.5) / 0.5))
+            : 1 - 0.1 * Math.min(1, loafT / 0.5);
+      // The loaf is already flat, so it takes only a little of the sleep sink; then the settle squash.
+      const sy = (isLoaf ? 1 - (1 - spineSy) * 0.3 : spineSy) * settle;
+      // Loafing: feet (loaf base) sink a little into the keyboard's top edge instead of the desk.
+      const ty = isLoaf ? this.bunnyKeyboardRect().top + 9 : base.y + 8;
+      if (name === poseName) this.bunnyLoafXf = isLoaf ? { tx, ty, sy, k: P.k } : null;
 
-    // Eyes
-    const rx = 8.6 * (1 + curious * 0.25 + happy * 0.12 + scruff * 0.2);
-    const ry = 5.6 * (1 + curious * 0.55 + happy * 0.5 + scruff * 0.45);
-    const lookX = this.eyeLookX * (1 - this.boopCrossEye) * 2.4;
-    const lookY = this.eyeLookY * (1 - this.boopCrossEye) * 1.6 + this.boopCrossEye * 0.8;
-    const forceOpen = this.boopCrossEye > 0.05 || dizzy > 0.05;
-
-    for (let idx = 0; idx < 2; idx++) {
-      const side: -1 | 1 = idx === 0 ? -1 : 1;
-      const ex = wShift + side * eyeSpread + lookX - side * this.boopCrossEye * 3.5;
-      const ey = eyeY + lookY;
       ctx.save();
-      ctx.translate(ex, ey);
-      ctx.lineCap = 'round';
-
-      const closedEff = dizzy > 0.05 ? 0 : closedness;
-      if (!forceOpen && (this.privacyClose > 0.45 || this.sleepAmount > 0.52)) {
-        // Sleepy closed lids
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-rx - 1, -0.5);
-        ctx.quadraticCurveTo(0, 3.6, rx + 1, -0.5);
-        ctx.stroke();
-      } else if (!forceOpen && (yawnClose > 0.48 || stretchClose > 0.52 || this.treatBlissAmt > 0.36)) {
-        // Squeezed-shut ^ ^ arcs
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-rx - 1, 2);
-        ctx.quadraticCurveTo(0, -4.5, rx + 1, 2);
-        ctx.stroke();
+      ctx.translate(tx, ty);
+      if (scale !== 1) ctx.scale(scale, scale);
+      ctx.transform(1, 0, -skew, 1, 0, 0);
+      ctx.rotate(rot);
+      ctx.scale(S * P.k, S * sy * P.k);
+      // Whole-body pose, in its own source px (feet at the origin). A slapped loaf chunk may be wobbling.
+      if (isLoaf && this.bunnySlapActive()) {
+        this.drawBunnyLoafSlap(ctx, spr, P.ax, P.by);
       } else {
-        const openRy = Math.max(0.9, ry * (1 - closedEff));
+        ctx.drawImage(spr.canvas, spr.x0 - P.ax, spr.y0 - P.by, spr.w, spr.h);
+      }
+
+      // Face overlay, centred on this pose's face (looks down a bit while typing), in face-frame px.
+      ctx.translate(P.fx - P.ax, P.fy - P.by + (this.typingHunch * 6) / P.k);
+      ctx.scale(P.fs, P.fs);
+      const face = sp.face;
+      ctx.drawImage(face.canvas, -face.w / 2, -face.h / 2, face.w, face.h);
+
+      // ^ ^ closed eyes and a soft blush, fading back to the grumpy face as those decay.
+      if (happy > 0.04 && closed < 0.5) {
         ctx.save();
-        if (anger > 0.04) {
-          // Slanted upper lid: inner corner pressed down for the grumpy squint
-          const innerY = -openRy + openRy * 0.85 * anger;
-          const outerY = -openRy - 1.5;
-          const leftY = side < 0 ? outerY : innerY;
-          const rightY = side < 0 ? innerY : outerY;
+        ctx.globalAlpha *= happy;
+        for (const [ex0, ey0, erx, ery] of eyes) {
+          const ex = ex0 - faceSrcCx;
+          const ey = ey0 - faceSrcCy;
+          const lidR = Math.max(erx, ery) + 8;
+          const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, lidR);
+          g.addColorStop(0, P.lid);
+          g.addColorStop((Math.max(erx, ery) + 1) / lidR, P.lid);
+          g.addColorStop(1, colorWithAlpha(P.lid, 0));
+          ctx.fillStyle = g;
           ctx.beginPath();
-          ctx.moveTo(-rx - 3, leftY);
-          ctx.lineTo(rx + 3, rightY);
-          ctx.lineTo(rx + 3, openRy + 3);
-          ctx.lineTo(-rx - 3, openRy + 3);
-          ctx.closePath();
-          ctx.clip();
-        }
-        ctx.fillStyle = ink;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx, openRy, 0, 0, Math.PI * 2);
-        ctx.fill();
-        if (dizzy > 0.02 && openRy > 2) {
-          this.drawDizzySpiralEye(ctx, rx + 1, openRy + 1, side, '#eef8a0', dizzy);
-        } else if (openRy > 2.4) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.arc(ex, ey, lidR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#2a2a1a';
+          ctx.lineWidth = 7;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(rx * 0.32 + this.eyeLookX * 0.8, -openRy * 0.12, 1.3 + curious * 0.6 + happy * 0.4, 0, Math.PI * 2);
+          ctx.moveTo(ex - erx, ey + 6);
+          ctx.quadraticCurveTo(ex, ey - ery * 1.1, ex + erx, ey + 6);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(255, 150, 150, 0.38)';
+          ctx.beginPath();
+          ctx.ellipse(ex, ey + ery + 22, erx * 0.95, 11, 0, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       }
-      ctx.restore();
 
-      // Brow: thick rounded bar angled into a V (angry) or inverted V (happy)
-      const browAng = side * 0.44 * Math.max(-0.8, Math.min(1, anger));
-      const bx = wShift + side * (eyeSpread - 1) + lookX * 0.4;
-      const by = browBaseY - happy * 3 - curious * 2.5 - scruff * 2 + Math.max(0, anger) * 1.5;
-      ctx.save();
-      ctx.translate(bx, by);
-      ctx.rotate(-browAng);
-      ctx.strokeStyle = browInk;
-      ctx.lineWidth = 5.2;
-      ctx.lineCap = 'round';
-      ctx.globalAlpha *= 1 - Math.min(0.6, this.sleepAmount * 0.6);
-      ctx.beginPath();
-      ctx.moveTo(-9.5, 0);
-      ctx.lineTo(9.5, 0);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Furrow creases between the brows when grumpy
-    if (anger > 0.3) {
-      ctx.strokeStyle = `rgba(150, 186, 60, ${(0.55 * Math.min(1, anger)).toFixed(3)})`;
-      ctx.lineWidth = 1.3;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(wShift - 3, browBaseY + 1);
-      ctx.lineTo(wShift - 2.2, browBaseY + 7);
-      ctx.moveTo(wShift + 3, browBaseY + 1);
-      ctx.lineTo(wShift + 2.2, browBaseY + 7);
-      ctx.stroke();
-    }
-
-    // Nose bump: puffy double-mound (mustache-like) between and below the eyes
-    const treatSniffY =
-      this.treatPhase === 'approach'
-        ? Math.sin(this.treatSniffPhase) * 1.1
-        : this.treatPhase === 'licking'
-          ? Math.sin(this.treatLickPhase) * 0.8
-          : 0;
-    const noseWiggleY = -1.4 * this.boopCrossEye - 1.3 * Math.max(this.yawnAmount, this.tailYowlAmount * 0.85) + treatSniffY;
-    const nx = wShift + lookX * 0.3;
-    const ny = noseY + noseWiggleY;
-    const nosePath = (dy: number) => {
-      ctx.beginPath();
-      for (const [ex, ey, erx, ery, er] of [
-        [nx - 10.5, ny + 2 + dy, 13, 8.6, 0.12],
-        [nx + 10.5, ny + 2 + dy, 13, 8.6, -0.12],
-        [nx, ny - 4.5 + dy, 9, 7.8, 0],
-      ]) {
-        ctx.moveTo(ex + erx * Math.cos(er), ey + erx * Math.sin(er));
-        ctx.ellipse(ex, ey, erx, ery, er, 0, Math.PI * 2);
+      if (closed > 0.03) {
+        for (const [ex0, ey0, erx, ery] of eyes) {
+          const ex = ex0 - faceSrcCx;
+          const ey = ey0 - faceSrcCy;
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, erx + 8, ery + 8, 0, 0, Math.PI * 2);
+          ctx.clip();
+          const top = ey - ery - 6;
+          const lidY = top + (2 * ery + 12) * closed;
+          // Feathered lid: solid over the eye, fading out at the rim so it never shows as a ring.
+          const lidR = Math.max(erx, ery) + 8;
+          const lidGrad = ctx.createRadialGradient(ex, ey, 0, ex, ey, lidR);
+          lidGrad.addColorStop(0, P.lid);
+          lidGrad.addColorStop((Math.max(erx, ery) + 1) / lidR, P.lid);
+          lidGrad.addColorStop(1, colorWithAlpha(P.lid, 0));
+          ctx.fillStyle = lidGrad;
+          ctx.fillRect(ex - erx - 10, top - 6, 2 * erx + 20, lidY - top + 6);
+          if (closed > 0.15) {
+            ctx.strokeStyle = '#2a2a1a';
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(ex - erx, lidY - 2);
+            ctx.quadraticCurveTo(ex, lidY + 7 * closed, ex + erx, lidY - 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
       }
-    };
-    ctx.fillStyle = 'rgba(140, 178, 48, 0.35)';
-    nosePath(2.2);
-    ctx.fill();
-    const noseGrad = ctx.createLinearGradient(nx, ny - 10, nx, ny + 9);
-    noseGrad.addColorStop(0, '#e2f290');
-    noseGrad.addColorStop(1, '#b8d050');
-    ctx.fillStyle = noseGrad;
-    nosePath(0);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(126, 160, 40, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(nx - 3, ny + 10);
-    ctx.quadraticCurveTo(nx, ny + 6.2, nx + 3, ny + 10);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 240, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(nx - 11, ny - 0.5, 4.6, 2.2, -0.2, 0, Math.PI * 2);
-    ctx.fill();
 
-    // No resting mouth — only the yawn / yowl / lick mouth appears, tucked under the nose
+      // Yawn / yowl / lick mouth, just under the nose (drawn back in world units).
+      ctx.save();
+      ctx.translate(695 - faceSrcCx, 748 - faceSrcCy);
+      ctx.scale(1 / (S * P.k * P.fs), 1 / (S * sy * P.k * P.fs));
+      ctx.translate(0, -15);
+      this.drawYawnOrLickMouth(ctx, 0, '#4a6a20');
+      ctx.restore();
+
+      ctx.restore();
+    };
+
+    // Pose swaps are instant (no fading). Only coming back to idle grows in: 95% -> 100% about the
+    // feet over BUNNY_IDLE_GROW_MS, easing out.
+    const growing = poseName === 'idle' && prevPose !== null && prevPose !== 'idle' && growU < 1;
+    drawPose(poseName, growing ? 0.95 + 0.05 * (1 - Math.pow(1 - growU, 3)) : 1);
+
     ctx.save();
-    ctx.translate(0, ny + 11 - 15);
-    this.drawYawnOrLickMouth(ctx, nx, '#4a6a20');
+    ctx.translate(head.x + purrShift, head.y);
+    ctx.rotate(this.headTilt);
+    this.drawHeadphonesFront(ctx);
     ctx.restore();
   }
 
-  /** Stubby rounded bunny arm (no fingers) from shoulder to a round paw end, same gradient family as the body. */
-  private drawBunnyArm(
-    ctx: CanvasRenderingContext2D,
-    sx: number,
-    sy: number,
-    px: number,
-    py: number,
-    squash: number,
-    isSmear: boolean,
-  ): void {
-    const dx = px - sx;
-    const dy = py - sy;
-    const len = Math.max(1, Math.hypot(dx, dy));
-    const ux = dx / len;
-    const uy = dy / len;
-    const nx = -uy;
-    const ny = ux;
-    const rS = 16.5;
-    const pawRx = 15.0 * (1 + squash * 0.14);
-    const pawRy = 13.5 * (1 - squash * 0.12);
-    const rP = (pawRx + pawRy) * 0.5;
-    const midX = (sx + px) * 0.5;
-    const midY = (sy + py) * 0.5;
+  /**
+   * Loaf progress 0..1. Starts once the drowsy nod has finished, or when asleep (existing states,
+   * read-only). Once loafing, ONLY a keypress (or privacy mode) stands it back up: mouse movement,
+   * hover and petting wake the cat but keep it loafed. Wall-clock based so the ~1s settle holds
+   * even at the low frame rate used while asleep.
+   */
+  private bunnyLoafProgress(): number {
+    const now = performance.now();
+    const keyed = this.heldKeys.size > 0 || this.privacyMode;
+    if (this.bunnyLoafStartAt >= 0) {
+      if (keyed || this.lastAnyKeyAt > this.bunnyLoafStartAt) this.bunnyLoafStartAt = -1;
+    } else if (!keyed && ((this.dozeDoneThisIdle && this.idleAct?.kind !== 'doze') || this.asleep)) {
+      this.bunnyLoafStartAt = now;
+    }
+    if (this.bunnyLoafStartAt < 0) return 0;
+    return Math.min(1, (now - this.bunnyLoafStartAt) / 1000);
+  }
 
-    const tracePath = (ox: number, oy: number) => {
-      ctx.beginPath();
-      ctx.moveTo(sx + nx * rS + ox, sy + ny * rS + oy);
-      ctx.quadraticCurveTo(midX + nx * (rS + rP) * 0.52 + ox, midY + ny * (rS + rP) * 0.52 + oy, px + nx * rP + ox, py + ny * rP + oy);
-      ctx.lineTo(px - nx * rP + ox, py - ny * rP + oy);
-      ctx.quadraticCurveTo(midX - nx * (rS + rP) * 0.52 + ox, midY - ny * (rS + rP) * 0.52 + oy, sx - nx * rS + ox, sy - ny * rS + oy);
-      ctx.closePath();
-      ctx.moveTo(sx + rS + ox, sy + oy);
-      ctx.arc(sx + ox, sy + oy, rS, 0, Math.PI * 2, true);
-      ctx.moveTo(px + pawRx + ox, py + oy);
-      ctx.ellipse(px + ox, py + oy, pawRx, pawRy, 0, 0, Math.PI * 2, true);
+  /** Where the floating keyboard sprite is this frame (world px): centre, size and top edge. */
+  private bunnyKeyboardRect(): { cx: number; cy: number; kw: number; kh: number; top: number } {
+    const S = KuroCatEngine.BUNNY_S;
+    const base = this.spinePoint(1.0, 0);
+    const bob = Math.sin(this.elapsed * 1.7) * 1.2;
+    const kw = (BUNNY_CROPS.keyboard[2] - BUNNY_CROPS.keyboard[0]) * S;
+    const kh = (BUNNY_CROPS.keyboard[3] - BUNNY_CROPS.keyboard[1]) * S;
+    const cx = base.x + 8;
+    const cy = base.y - 0.2 * this.catHeight + bob + this.deskHopY * 0.6 + this.kbBounce * 1.5;
+    return { cx, cy, kw, kh, top: cy - kh / 2 };
+  }
+
+  /**
+   * Butt area of body_loaf.png (source px): the round of the butt, up toward the back, on the rear
+   * side. The loaf faces right with its face low in the sprite, so the front part (x > 560) is
+   * left out to keep the face still.
+   */
+  private static readonly BUNNY_LOAF_BUTT = { x0: 230, x1: 560, y0: 680, y1: 980 };
+
+  /**
+   * Top-butt / lower-back area of body_loaf.png (source px): above the butt, toward the back,
+   * rear side only and below the left ear. Where it overlaps the bottom zone, the bottom wins.
+   */
+  private static readonly BUNNY_LOAF_TOP_BUTT = { x0: 230, x1: 560, y0: 520, y1: 760 };
+
+  /** A client point in body_loaf.png source px while loafing (approximate: ignores sway skew). */
+  private bunnyLoafLocalAt(clientX: number, clientY: number): { lx: number; ly: number } | null {
+    const xf = this.bunnyLoafXf;
+    if (!this.isBunnyLook || this.bunnyLoafStartAt < 0 || !xf) return null;
+    const p = this.clientToLogical(clientX, clientY);
+    if (!p) return null;
+    const S = KuroCatEngine.BUNNY_S;
+    const P = KuroCatEngine.BUNNY_POSES.loaf;
+    return {
+      lx: P.ax + (p.x - xf.tx) / (S * xf.k),
+      ly: P.by + (p.y - xf.ty) / (S * xf.k * xf.sy),
     };
+  }
+
+  /** Which jiggle zone a client point is on while loafing. */
+  private bunnyLoafZoneAt(clientX: number, clientY: number): 'bottom' | 'middle' | null {
+    const local = this.bunnyLoafLocalAt(clientX, clientY);
+    if (!local) return null;
+    const { lx, ly } = local;
+    const B = KuroCatEngine.BUNNY_LOAF_BUTT;
+    const T = KuroCatEngine.BUNNY_LOAF_TOP_BUTT;
+    if (lx >= B.x0 && lx <= B.x1 && ly >= B.y0 && ly <= B.y1) return 'bottom';
+    if (lx >= T.x0 && lx <= T.x1 && ly >= T.y0 && ly <= T.y1) return 'middle';
+    return null;
+  }
+
+  /** True when a client point is on either loaf jiggle zone (used by main.ts for tap-vs-drag). */
+  public hitTestBunnyButtAtClientPoint(clientX: number, clientY: number): boolean {
+    return this.bunnyLoafZoneAt(clientX, clientY) !== null;
+  }
+
+  /**
+   * Slap jiggle settings per chunk. Each chunk bounces like a slab of jello: it drops DOWN,
+   * bounces back up past rest, and settles over 3-4 decaying wobbles, with only a slight sideways
+   * nudge away from the click. `down` / `side` are the first drop / nudge (source px of
+   * body_loaf.png); `hz` / `ms` set the wobble speed and length.
+   */
+  private static readonly BUNNY_SLAP = {
+    bottom: { down: 64, side: 10, hz: 5, ms: 700 },
+    middle: { down: 54, side: 8, hz: 4.2, ms: 800 },
+  } as const;
+
+  /**
+   * Current wobble of one chunk, -1..1 (0 when idle): starts at 0, drops to +1 (down) within the
+   * first quarter-cycle, bounces back past rest, and decays to ~5% by the end.
+   */
+  private bunnySlapWave(zone: 'bottom' | 'middle'): number {
+    const cfg = KuroCatEngine.BUNNY_SLAP[zone];
+    const startAt = zone === 'bottom' ? this.bunnyJiggleAt : this.bunnyTopJiggleAt;
+    const ms = performance.now() - startAt;
+    if (ms < 0 || ms >= cfg.ms) return 0;
+    const t = ms / 1000;
+    const k = Math.log(20) / (cfg.ms / 1000);
+    return Math.exp(-k * t) * Math.sin(Math.PI * 2 * cfg.hz * t);
+  }
+
+  /** True while either chunk is still wobbling. */
+  private bunnySlapActive(): boolean {
+    return this.bunnySlapWave('bottom') !== 0 || this.bunnySlapWave('middle') !== 0;
+  }
+
+  /**
+   * Draws the loaf with the slapped chunk(s) bouncing. The rear region is a small mesh; each
+   * vertex is moved mostly downward (plus a slight sideways nudge) by wobble x weight, where
+   * the weight eases to 0 at the chunk's edges and toward its front edge (so the face and the
+   * rest of the body stay still and the chunk stays attached). Both chunks' bounces add up.
+   * Coordinates are the sprite's source px with the feet anchor (ax, by) at the origin.
+   */
+  private drawBunnyLoafSlap(ctx: CanvasRenderingContext2D, spr: BunnySprite, ax: number, by: number): void {
+    const B = KuroCatEngine.BUNNY_LOAF_BUTT;
+    const T = KuroCatEngine.BUNNY_LOAF_TOP_BUTT;
+    const SB = KuroCatEngine.BUNNY_SLAP.bottom;
+    const ST = KuroCatEngine.BUNNY_SLAP.middle;
+    const waveB = this.bunnySlapWave('bottom');
+    const waveT = this.bunnySlapWave('middle');
+    const bake = spr.canvas.width / spr.w;
+
+    const x0 = Math.max(spr.x0, Math.min(B.x0, T.x0));
+    const xs = Math.max(B.x1, T.x1);
+    const yb1 = Math.min(spr.y0 + spr.h, B.y1);
+    const y0 = waveT !== 0 ? Math.min(T.y0, B.y0) : B.y0;
+    const y1 = waveB !== 0 ? yb1 : T.y1;
+
+    const smooth = (u: number) => {
+      const c = Math.max(0, Math.min(1, u));
+      return c * c * (3 - 2 * c);
+    };
+    // Front-to-back weight: 0 at the front edge (xs), full over the rear half.
+    const wx = (x: number) => smooth((xs - x) / ((xs - x0) * 0.6));
+    // Bottom chunk: a hump peaking mid-butt, 0 at its top edge and at the bottom (where it sits).
+    const wyB = (y: number) => (y < B.y0 || y > yb1 ? 0 : Math.sin(Math.PI * ((y - B.y0) / (yb1 - B.y0))));
+    // Middle chunk: a hump, 0 at both its top and bottom edges.
+    const wyT = (y: number) => (y < T.y0 || y > T.y1 ? 0 : Math.sin(Math.PI * ((y - T.y0) / (T.y1 - T.y0))));
+
+    // Everything outside the moving region, unchanged (overlapping its top / front edge by 1.5px,
+    // where the swing is ~0, so no seam shows).
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(spr.x0 - ax, spr.y0 - by, spr.w, spr.h);
+    ctx.rect(x0 - ax, y0 + 1.5 - by, xs - x0 - 1.5, y1 - y0 - 1.5);
+    ctx.clip('evenodd');
+    ctx.drawImage(spr.canvas, spr.x0 - ax, spr.y0 - by, spr.w, spr.h);
+    ctx.restore();
+
+    // Connected mesh: grid vertices are displaced, then each cell is drawn as two texture-mapped
+    // triangles that share edges with their neighbours, so the chunk bends without cracking.
+    const cell = 28;
+    const cols = Math.ceil((xs - x0) / cell);
+    const rows = Math.ceil((y1 - y0) / cell);
+    const gx = (q: number) => Math.min(xs, x0 + q * cell);
+    const gy = (r: number) => Math.min(y1, y0 + r * cell);
+    // Displaced vertex positions, in the drawing frame (feet anchor at origin).
+    const verts: Array<Array<[number, number]>> = [];
+    for (let r = 0; r <= rows; r++) {
+      const row: Array<[number, number]> = [];
+      const y = gy(r);
+      for (let q = 0; q <= cols; q++) {
+        const x = gx(q);
+        const w = wx(x);
+        const mB = waveB * w * wyB(y);
+        const mT = waveT * w * wyT(y);
+        // Mostly down (+y), with a slight nudge away from the click.
+        const dx = mB * SB.side * this.bunnyJiggleDir + mT * ST.side * this.bunnyTopJiggleDir;
+        const dy = mB * SB.down + mT * ST.down;
+        row.push([x - ax + dx, y - by + dy]);
+      }
+      verts.push(row);
+    }
+    const img = (x: number, y: number): [number, number] => [(x - spr.x0) * bake, (y - spr.y0) * bake];
+    for (let r = 0; r < rows; r++) {
+      for (let q = 0; q < cols; q++) {
+        const s00 = img(gx(q), gy(r));
+        const s10 = img(gx(q + 1), gy(r));
+        const s01 = img(gx(q), gy(r + 1));
+        const s11 = img(gx(q + 1), gy(r + 1));
+        const d00 = verts[r][q];
+        const d10 = verts[r][q + 1];
+        const d01 = verts[r + 1][q];
+        const d11 = verts[r + 1][q + 1];
+        this.drawTexturedTriangle(ctx, spr.canvas, s00, s10, s11, d00, d10, d11);
+        this.drawTexturedTriangle(ctx, spr.canvas, s00, s11, s01, d00, d11, d01);
+      }
+    }
+  }
+
+  /**
+   * Draws the image triangle (s0, s1, s2) (image px) onto the destination triangle (d0, d1, d2)
+   * with an affine map. The clip is grown by ~3 units around its centre so neighbouring
+   * triangles overlap slightly and no anti-aliased hairline shows between them.
+   */
+  private drawTexturedTriangle(
+    ctx: CanvasRenderingContext2D,
+    image: HTMLCanvasElement,
+    s0: [number, number],
+    s1: [number, number],
+    s2: [number, number],
+    d0: [number, number],
+    d1: [number, number],
+    d2: [number, number],
+  ): void {
+    const [u0, v0] = s0;
+    const [u1, v1] = s1;
+    const [u2, v2] = s2;
+    const det = u0 * (v1 - v2) - u1 * (v0 - v2) + u2 * (v0 - v1);
+    if (Math.abs(det) < 1e-6) return;
+    // Rows of the inverse of [[u0,u1,u2],[v0,v1,v2],[1,1,1]].
+    const i00 = (v1 - v2) / det, i01 = (u2 - u1) / det, i02 = (u1 * v2 - u2 * v1) / det;
+    const i10 = (v2 - v0) / det, i11 = (u0 - u2) / det, i12 = (u2 * v0 - u0 * v2) / det;
+    const i20 = (v0 - v1) / det, i21 = (u1 - u0) / det, i22 = (u0 * v1 - u1 * v0) / det;
+    const [x0, y0] = d0;
+    const [x1, y1] = d1;
+    const [x2, y2] = d2;
+    const a = x0 * i00 + x1 * i10 + x2 * i20;
+    const c = x0 * i01 + x1 * i11 + x2 * i21;
+    const e = x0 * i02 + x1 * i12 + x2 * i22;
+    const b = y0 * i00 + y1 * i10 + y2 * i20;
+    const d = y0 * i01 + y1 * i11 + y2 * i21;
+    const f = y0 * i02 + y1 * i12 + y2 * i22;
+
+    const cx = (x0 + x1 + x2) / 3;
+    const cy = (y0 + y1 + y2) / 3;
+    const grow = (x: number, y: number): [number, number] => {
+      const dx = x - cx;
+      const dy = y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      return [x + (dx / len) * 3, y + (dy / len) * 3];
+    };
+    const g0 = grow(x0, y0);
+    const g1 = grow(x1, y1);
+    const g2 = grow(x2, y2);
 
     ctx.save();
-    if (isSmear) ctx.globalAlpha *= 0.5;
-
-    // Soft contact shadow so the same-colored arm reads in front of the body
-    if (!isSmear) {
-      ctx.fillStyle = 'rgba(112, 156, 36, 0.24)';
-      tracePath(1.5, 3);
-      ctx.fill('nonzero');
-    }
-
-    const g = ctx.createLinearGradient(midX - 16, midY - 18, midX + 14, midY + 16);
-    g.addColorStop(0, '#f0faa8');
-    g.addColorStop(0.55, '#ddf084');
-    g.addColorStop(1, '#c2e05a');
-    ctx.fillStyle = g;
-    tracePath(0, 0);
-    ctx.fill('nonzero');
-
-    if (!isSmear) {
-      // Glossy highlight on the rounded paw end
-      ctx.fillStyle = 'rgba(255, 255, 238, 0.45)';
-      ctx.beginPath();
-      ctx.ellipse(px - pawRx * 0.3, py - pawRy * 0.38, pawRx * 0.38, pawRy * 0.24, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-      // Faint underside contour on the paw so it separates from the keys / belly
-      ctx.strokeStyle = 'rgba(128, 170, 48, 0.55)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(px, py, pawRx, pawRy, 0, Math.PI * 0.1, Math.PI * 0.9);
-      ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(g0[0], g0[1]);
+    ctx.lineTo(g1[0], g1[1]);
+    ctx.lineTo(g2[0], g2[1]);
+    ctx.closePath();
+    ctx.clip();
+    ctx.transform(a, b, c, d, e, f);
+    // Only the source triangle's bounding box (plus a margin), not the whole sprite.
+    const minU = Math.max(0, Math.floor(Math.min(u0, u1, u2)) - 2);
+    const minV = Math.max(0, Math.floor(Math.min(v0, v1, v2)) - 2);
+    const maxU = Math.min(image.width, Math.ceil(Math.max(u0, u1, u2)) + 2);
+    const maxV = Math.min(image.height, Math.ceil(Math.max(v0, v1, v2)) + 2);
+    if (maxU > minU && maxV > minV) {
+      ctx.drawImage(image, minU, minV, maxU - minU, maxV - minV, minU, minV, maxU - minU, maxV - minV);
     }
     ctx.restore();
+  }
+
+  /**
+   * side.png geometry (source px). rimY: the line where the body meets the (transparent) ledge;
+   * it sits flush on the screen edge and nothing below it is drawn. The ears are cut off along
+   * the head dome (an ellipse fitted to the head outline) and hinge at points just inside the
+   * head (earL / earR), so they can sway on their own.
+   */
+  private static readonly BUNNY_SIDE = {
+    rimY: 872,
+    earSplitX: 640,
+    earL: { x: 565, y: 462 },
+    earR: { x: 717, y: 462 },
+    dome: { cx: 603, cy: 690, rx: 300, ry: 285 },
+    /** How far down the screen edge to sit, relative to the window's vertical middle (world px). */
+    downShift: 30,
+  } as const;
+
+  /** Ear settle springs for the side peek (radians, about each ear's stem). Drawing-only. */
+  private readonly bunnyEarSpringL = new Spring(0, 2.3, 0.3);
+  private readonly bunnyEarSpringR = new Spring(0, 2.75, 0.28);
+
+  /** Side peek not showing: ears back at rest, ready to swing in next time. */
+  private resetBunnySideEars(): void {
+    this.bunnyEarSpringL.set(0);
+    this.bunnyEarSpringR.set(0);
+  }
+
+  /**
+   * side.png at the screen edge: turned 90 degrees so the line where its body meets the ledge
+   * lies flush on the left or right screen border, and the bunny peeks inward over it. It slides
+   * in from off-screen over the second half of the peek animation, pops out a little on hover,
+   * and bobs gently. The ears sway a little on their own: a slight lean with gravity that
+   * settles with a small swing when it peeks in, plus a gentle, out-of-sync sway.
+   */
+  private drawBunnySidePeek(ctx: CanvasRenderingContext2D, sp: BunnySprites, peekP: number): void {
+    const spr = sp.side;
+    const S = KuroCatEngine.BUNNY_S;
+    const G = KuroCatEngine.BUNNY_SIDE;
+    const { offsetX, offsetY, uniformScale } = this.getViewportTransform();
+    const s = Math.max(0.001, uniformScale);
+    const leftEdge = -offsetX / s;
+    const rightEdge = (this.canvas.width - offsetX) / s;
+    const topEdge = -offsetY / s;
+    const bottomEdge = (this.canvas.height - offsetY) / s;
+    const midY = (topEdge + bottomEdge) * 0.5;
+    const isLeft = this.peekVisualEdge === 'left';
+    const dir = isLeft ? 1 : -1;
+    const edgeX = isLeft ? leftEdge : rightEdge;
+
+    const centreX = (BUNNY_CROPS.side[0] + BUNNY_CROPS.side[2]) / 2;
+    const depth = (G.rimY - BUNNY_CROPS.side[1]) * S; // how far it reaches into the screen
+    const u = Math.max(0, Math.min(1, (peekP - 0.5) / 0.5));
+    const eased = 1 - Math.pow(1 - u, 3);
+    const slideOut = (1 - eased) * depth;
+    const pop = this.peekHover * 14;
+    const bob = Math.sin(this.elapsed * 2.2) * 1.5;
+    const bodyRot = isLeft ? Math.PI / 2 : -Math.PI / 2;
+
+    // Ear sway: a slight lean toward the floor (~10 deg, settling with a small swing on the way
+    // in) plus a gentle ~5 deg sway, each ear on its own rhythm.
+    const dt = Math.min(0.05, Math.max(0, this.lastDt));
+    const lean = Math.sign(bodyRot) * 0.17 * eased;
+    const angL = this.bunnyEarSpringL.step(lean, dt) + 0.08 * Math.sin(this.elapsed * 2.4);
+    const angR = this.bunnyEarSpringR.step(lean, dt) + 0.08 * Math.sin(this.elapsed * 2.9 + 1.3);
+
+    ctx.save();
+    ctx.translate(edgeX + dir * (pop - slideOut), midY + G.downShift + bob);
+    // +90deg: the sprite's bottom (the rim) faces the left edge; -90deg for the right edge.
+    ctx.rotate(bodyRot);
+    ctx.scale(S, S);
+    // Sprite-local frame: x along the rim, rim line at y = 0, up into the screen is negative.
+    const ox = spr.x0 - centreX;
+    const L = (x: number) => x - centreX;
+    const Y = (y: number) => y - G.rimY;
+    const D = G.dome;
+    const fullDraw = () => ctx.drawImage(spr.canvas, ox, Y(spr.y0), spr.w, spr.h);
+
+    // Ears first (behind the head): outside the dome and above its centre, split left / right,
+    // each rotated about its stem (a point just inside the head).
+    const drawEar = (x0: number, x1: number, pivot: { x: number; y: number }, ang: number) => {
+      ctx.save();
+      ctx.translate(L(pivot.x), Y(pivot.y));
+      ctx.rotate(ang);
+      ctx.translate(-L(pivot.x), -Y(pivot.y));
+      // This ear's half, above the dome's centre...
+      ctx.beginPath();
+      ctx.rect(L(x0), Y(spr.y0), x1 - x0, D.cy - spr.y0);
+      ctx.clip();
+      // ...minus the dome itself.
+      ctx.beginPath();
+      ctx.rect(ox - 10, Y(spr.y0) - 10, spr.w + 20, spr.h + 20);
+      ctx.moveTo(L(D.cx) + D.rx, Y(D.cy));
+      ctx.ellipse(L(D.cx), Y(D.cy), D.rx, D.ry, 0, 0, Math.PI * 2);
+      ctx.clip('evenodd');
+      fullDraw();
+      ctx.restore();
+    };
+    drawEar(spr.x0, G.earSplitX, G.earL, angL);
+    drawEar(G.earSplitX, spr.x0 + spr.w, G.earR, angR);
+
+    // Head + body: inside the dome or below its centre, and only down to the rim line, so the
+    // body's bottom edge sits flush on the screen edge.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox, Y(spr.y0), spr.w, G.rimY - spr.y0);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(L(D.cx) + D.rx, Y(D.cy));
+    ctx.ellipse(L(D.cx), Y(D.cy), D.rx, D.ry, 0, 0, Math.PI * 2);
+    ctx.rect(ox, Y(D.cy), spr.w, G.rimY - D.cy);
+    ctx.clip('nonzero');
+    fullDraw();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  /**
+   * Transparent space (canvas px, which are the window's physical px) between the bottom of the
+   * drawn character and the bottom of the window, so the dock can sit right under the character.
+   * The bunny is drawn well above the window's bottom edge; other looks report 0 (unchanged).
+   */
+  public getDockBottomMarginPx(): number {
+    if (!this.isBunnyLook || !this.bunnySprites) return 0;
+    const S = KuroCatEngine.BUNNY_S;
+    const kb = this.bunnyKeyboardRect();
+    const kbBottom = kb.cy + kb.kh / 2;
+    const m = this.bunnySprites.mouse;
+    const mouseBottom = this.mouseVisible && !this.tabletActive ? kb.cy + 3 + (m.h * S) / 2 : 0;
+    // Feet sit at the spine base (+8); a loafing bunny sits on the keyboard instead.
+    const feet = this.bunnyLoafStartAt >= 0 ? 0 : this.spinePoint(1.0, 0).y + 8;
+    const contentBottom = Math.max(feet, kbBottom, mouseBottom);
+    // Canvas px from the drawn bottom to the canvas (window) bottom, via the real viewport mapping.
+    const { offsetY, uniformScale } = this.getViewportTransform();
+    return Math.max(0, this.canvas.height - (offsetY + contentBottom * uniformScale));
+  }
+
+  /** Keyboard + mouse sprites floating in front of the belly; records where their keys / mouse sit. */
+  private drawBunnyProps(ctx: CanvasRenderingContext2D): void {
+    const sp = this.bunnySprites;
+    if (!sp) return;
+    const S = KuroCatEngine.BUNNY_S;
+    const kb = sp.keyboard;
+    const { cx, cy, kw, kh } = this.bunnyKeyboardRect();
+    ctx.drawImage(kb.canvas, cx - kw / 2, cy - kh / 2, kw, kh);
+
+    // Key field inside the keyboard sprite (source px 595..925 x 928..985).
+    const [kx, ky] = [BUNNY_CROPS.keyboard[0], BUNNY_CROPS.keyboard[1]];
+    const kx0 = (595 - kx) * S;
+    const kx1 = (925 - kx) * S;
+    const ky0 = (928 - ky) * S;
+    const ky1 = (985 - ky) * S;
+    this.bunnyKbKeys = {
+      cx: cx - kw / 2 + (kx0 + kx1) / 2,
+      cy: cy - kh / 2 + (ky0 + ky1) / 2,
+      w: kx1 - kx0,
+      h: ky1 - ky0,
+    };
+
+    // Mouse on the left, where the mouse paw reaches (mirrored so it faces the keyboard).
+    if (this.mouseVisible && !this.tabletActive) {
+      const m = sp.mouse;
+      const mw = m.w * S;
+      const mh = m.h * S;
+      const press = Math.max(this.mouseLeftPress, this.mouseRightPress, this.mouseMiddlePress);
+      const mx = cx - kw / 2 - 8 - mw / 2;
+      const my = cy + 3;
+      ctx.save();
+      ctx.translate(mx, my + press * 1.2);
+      ctx.scale(-1, 1 - press * 0.05);
+      ctx.drawImage(m.canvas, -mw / 2, -mh / 2, mw, mh);
+      ctx.restore();
+    }
   }
 
   private getHeadphoneLedColors(): { ring: string; glow: string; mic: string } {
@@ -8278,10 +8593,6 @@ export class KuroCatEngine {
       this.drawCustomPlumpArm(ctx, this.customSkin, side, sx, sy, px, py, squash, withCrease, isSmear);
       return;
     }
-    if (this.isBunnyLook) {
-      this.drawBunnyArm(ctx, sx, sy, px, py, squash, isSmear);
-      return;
-    }
 
     const isRagdoll = this.catBreed === 'ragdoll';
     ctx.save();
@@ -8496,13 +8807,6 @@ export class KuroCatEngine {
       this.drawCustomBentArm(ctx, this.customSkin, paw, breath, alpha);
       return;
     }
-    if (this.isBunnyLook) {
-      ctx.save();
-      ctx.globalAlpha *= alpha;
-      this.drawBunnyArm(ctx, sh.x, sh.y, cp.x, cp.y, 0, false);
-      ctx.restore();
-      return;
-    }
 
     const isRagdoll = this.catBreed === 'ragdoll';
     ctx.save();
@@ -8559,6 +8863,8 @@ export class KuroCatEngine {
   }
 
   private drawPaw(ctx: CanvasRenderingContext2D, paw: PawState, breath: number): void {
+    // Bunny: no arm drawing; its arms are part of the whole-body pose sprites.
+    if (this.isBunnyLook) return;
     // 1) Seated idle vertical front legs (EXACT 4 clean lines of ORIG 0.3s!) OR planted diagonal supporting leg (ORIG 2.2s!)
     if (paw.idleWeight > 0.05) {
       ctx.save();
@@ -8582,19 +8888,6 @@ export class KuroCatEngine {
 
         if (this.customSkin) {
           this.drawCustomIdleLegDetails(ctx, this.customSkin, paw, topSp, midSp, botSp, sign, outerTopX, outerBotX, innerTopX, innerBotX);
-        } else if (this.isBunnyLook) {
-          // Stubby idle arms sticking out from the sides, pointing slightly down & outward.
-          const armSp = this.spinePoint(0.6, breath);
-          const sway = Math.sin(this.elapsed * 1.6 + (sign < 0 ? 0 : Math.PI)) * 1.2;
-          this.drawBunnyArm(
-            ctx,
-            armSp.x + sign * 62,
-            armSp.y - 4,
-            armSp.x + sign * 106,
-            armSp.y + 16 + sway,
-            0,
-            false,
-          );
         } else {
           // Signature warm taupe-brown oval leg patch on viewer's RIGHT seated front leg (1:1 match to user's real Ragdoll!)
           const isRagdoll = this.catBreed === 'ragdoll';
@@ -8697,25 +8990,6 @@ export class KuroCatEngine {
   /** Crisp plush paw dome + cute curved toe-clefts when covering eyes in Privacy Mode (high contrast on both Black & Light coats!). */
   private drawPrivacyPawCap(ctx: CanvasRenderingContext2D, paw: PawState, px: number, py: number): void {
     const sign = paw.side === 'left' ? -1 : 1;
-    if (this.isBunnyLook) {
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(-sign * 0.18);
-      const g = ctx.createRadialGradient(-5, -6, 2, 0, 0, 19);
-      g.addColorStop(0, '#eef8a0');
-      g.addColorStop(1, '#c8e860');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 18.2, 15.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(132, 172, 52, 0.6)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 18.2, 15.2, 0, Math.PI * 0.05, Math.PI * 0.95);
-      ctx.stroke();
-      ctx.restore();
-      return;
-    }
     const isRagdoll = this.catBreed === 'ragdoll';
     const fill = this.customSkin ? this.customSkin.pawColor : isRagdoll ? '#fcfaf4' : '#141314';
     const isDarkPaw =
@@ -8868,11 +9142,23 @@ export class KuroCatEngine {
       }
       const alpha = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);
 
+      // Sprite bunny: same bubble motion, but floating just above the sprite keyboard instead of
+      // over the old desk-keyboard spot (which is on the bunny's body).
+      let bx0 = b.x;
+      let by0 = b.y;
+      let bubbleScale = 1;
+      const kbk = this.isBunnyLook ? this.bunnyKbKeys : null;
+      if (kbk) {
+        bx0 = kbk.cx + (b.x - (this.kbCenterX + 12)) * 0.55;
+        by0 = kbk.cy - kbk.h / 2 - 24 + (b.y - 258) * 0.6;
+        bubbleScale = 0.85;
+      }
+
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.translate(b.x, b.y);
+      ctx.translate(bx0, by0);
       ctx.rotate(b.rot);
-      ctx.scale(scale, scale);
+      ctx.scale(scale * bubbleScale, scale * bubbleScale);
 
       ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
       const textW = ctx.measureText(b.label).width;

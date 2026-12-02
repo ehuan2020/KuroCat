@@ -373,11 +373,7 @@ export function mountChat(container: HTMLElement): () => void {
       min.type = 'button';
       min.title = 'Minimize';
       min.addEventListener('click', () => void appWindow.minimize());
-      const max = el('button', 'titlebar-btn', '□');
-      max.type = 'button';
-      max.title = 'Restore';
-      max.addEventListener('click', () => void appWindow.toggleMaximize());
-      buttons.push(min, max);
+      buttons.push(min);
     }
     const close = el('button', 'titlebar-btn close', '✕');
     close.type = 'button';
